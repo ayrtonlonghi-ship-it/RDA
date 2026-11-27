@@ -493,7 +493,7 @@
     });
 
     filtered.forEach(item => {
-      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSAS";
+      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSA";
       const g = grouped[op];
       const k = computeLaunchKpis(item);
       g.count += 1;
@@ -713,7 +713,7 @@
 
     recalcFormTotals();
 
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Preencha apenas os indicadores com resultado neste serviço; campos vazios são considerados zero e não aparecem no resumo do WhatsApp. Totais são calculados automaticamente.`;
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
 
     let totalFilled = 0;
     const html = cfg.sections.map((sec, idx) => {
@@ -735,7 +735,7 @@
           ${matchingFields.map(f => {
             const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
             const isLocked = !!f.lockedInRda || !!f.autoTotal;
-            const reqStar = "";
+            const reqStar = (op === "RDA" && f.requiredInRda) ? `<span class="req-star">*</span>` : "";
             const subNote = f.lockedInRda
               ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
               : f.autoTotal
@@ -824,7 +824,7 @@
       const raw = state.formValues[id];
       if (raw !== undefined && raw !== "") {
         const n = Number(raw);
-        if (Number.isFinite(n) && n > 0) clean[id] = n;
+        if (Number.isFinite(n) && n >= 0) clean[id] = n;
       }
     });
     return clean;
@@ -846,6 +846,19 @@
     const cfg = SCHEMA.ATIVIDADES[op];
     if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
       return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
+    }
+
+    if (op === "RDA") {
+      const missing = [];
+      cfg.sections.forEach(s => s.fields.forEach(f => {
+        if (f.requiredInRda) {
+          const val = state.formValues[f.id];
+          if (val === undefined || val === "") missing.push(f.label);
+        }
+      }));
+      if (missing.length) {
+        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
+      }
     }
 
     return null;
@@ -1129,6 +1142,7 @@
           <td>${badge}</td>
           <td>
             <button class="btn btn-secondary btn-sm" type="button" data-sync-day="${esc(d.date)}">Sincronizar dia</button>
+            ${isAdmin() ? `<button class="btn btn-danger btn-sm" type="button" data-rebuild-day="${esc(d.date)}" title="Apaga os números da planilha do dia e refaz a partir de todos os lançamentos">Refazer do zero</button>` : ""}
           </td>
         </tr>
       `;
@@ -1664,6 +1678,16 @@
     };
 
     $("dailySheetsBody").onclick = async (e) => {
+      const rebuildDate = e.target.closest("[data-rebuild-day]")?.dataset.rebuildDay;
+      if (rebuildDate) {
+        if (!confirm(`Refazer a planilha de ${formatDateBr(rebuildDate)} do zero?\n\nOs números das células de entrada serão apagados e recalculados a partir dos lançamentos do sistema. Edições manuais feitas nessas células serão perdidas.`)) return;
+        try {
+          const res = await apiCall("syncDayToSheet", { date: rebuildDate, rebuild: true });
+          toast(`Planilha de ${formatDateBr(rebuildDate)} refeita (${res.synced || 0} lançamento(s)).`);
+          await refreshAllData();
+        } catch (err) { toast(err.message); }
+        return;
+      }
       const date = e.target.closest("[data-sync-day]")?.dataset.syncDay;
       if (!date) return;
       try {
