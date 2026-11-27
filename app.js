@@ -1,0 +1,1710 @@
+(() => {
+  "use strict";
+
+  const CFG = window.RDA_CONFIG || {};
+  const SCHEMA = window.RDA_SCHEMA;
+
+  const LS_SESSION = "rda2cia_session_v1";
+  const LS_WEBAPP = "rda2cia_webapp_url";
+  const LS_DRAFT_PREFIX = "rda2cia_draft_v1_";
+
+  const MONTH_NAMES = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+  ];
+
+  const state = {
+    token: null,
+    user: null,
+    month: currentYearMonth(),
+    view: "resumo-mensal",
+    launches: [],
+    officers: [],
+    dailySheets: [],
+    monthConfig: { folderId: "", templateId: CFG.TEMPLATE_SPREADSHEET_ID || "" },
+    editingLaunch: null,
+    formValues: {},
+    formBos: [],
+    expandedActivities: new Set(),
+    collapsedSections: new Set(),
+    resetPending: false
+  };
+
+  // ===== UTILITÁRIOS =====
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function currentYearMonth() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+
+  function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function daysInMonth(ym) {
+    const [y, m] = (ym || currentYearMonth()).split("-").map(Number);
+    return new Date(y, m, 0).getDate();
+  }
+
+  function formatMonthLabel(ym) {
+    const [y, m] = (ym || "").split("-").map(Number);
+    if (!y || !m) return ym || "—";
+    return `${MONTH_NAMES[m - 1]} de ${y}`;
+  }
+
+  function formatDateBr(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || "—";
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    return `${d}/${m}/${y}`;
+  }
+
+  function formatDateTimeBr(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString("pt-BR", {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+  }
+
+  function formatInt(n) {
+    return Number(n || 0).toLocaleString("pt-BR");
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function norm(s) {
+    return String(s == null ? "" : s)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 3400);
+  }
+
+  function getWebappUrl() {
+    return (localStorage.getItem(LS_WEBAPP) || CFG.WEBAPP_URL || "").trim();
+  }
+
+  function setConnStatus(mode, text) {
+    const dot = $("connDot");
+    const label = $("connLabel");
+    if (!dot || !label) return;
+    dot.className = "status-dot " + (mode === "ok" ? "" : mode === "err" ? "err" : "warn");
+    label.textContent = text;
+  }
+
+  // ===== CHAMADA À API APPS SCRIPT (CORS-SAFE TEXT/PLAIN POST) =====
+  async function apiCall(action, payload = {}, opts = {}) {
+    const url = getWebappUrl();
+    if (!url) {
+      throw new Error("URL do Web App não configurada. Clique em 'Configurar conexão' ou preencha config.js.");
+    }
+
+    const body = JSON.stringify({
+      action,
+      token: opts.skipAuth ? undefined : state.token,
+      ...payload
+    });
+
+    let res;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body
+      });
+    } catch (err) {
+      setConnStatus("err", "Falha de conexão");
+      throw new Error("Não foi possível conectar ao Google Apps Script. Verifique a internet e a URL de implantação.");
+    }
+
+    let data;
+    try {
+      data = await res.json();
+    } catch (err) {
+      throw new Error("Resposta inválida do servidor Apps Script. Confirme se a implantação está publicada como 'Qualquer pessoa'.");
+    }
+
+    if (!data || !data.ok) {
+      if (data && data.code === "unauthorized" && !opts.skipAuth) {
+        clearSession();
+        showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
+      }
+      throw new Error((data && (data.erro || data.error || data.message)) || "Erro ao processar solicitação.");
+    }
+
+    setConnStatus("ok", "Sheets conectado");
+    return data;
+  }
+
+  // ===== SESSÃO E AUTENTICAÇÃO =====
+  function saveSession(token, user) {
+    state.token = token;
+    state.user = user;
+    try {
+      localStorage.setItem(LS_SESSION, JSON.stringify({ token, user }));
+    } catch (e) {}
+  }
+
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(LS_SESSION);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.token && parsed.user) {
+        state.token = parsed.token;
+        state.user = parsed.user;
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function clearSession() {
+    state.token = null;
+    state.user = null;
+    try { localStorage.removeItem(LS_SESSION); } catch (e) {}
+  }
+
+  function isAdmin() {
+    return state.user && state.user.role === "Administrador";
+  }
+
+  function showAuthAlert(msg, type = "error") {
+    const box = $("authAlert");
+    if (!msg) {
+      box.classList.add("hidden");
+      box.textContent = "";
+      return;
+    }
+    box.className = `auth-alert ${type}`;
+    box.textContent = msg;
+    box.classList.remove("hidden");
+  }
+
+  function switchAuthMode(mode) {
+    ["loginForm", "resetForm", "bootstrapForm"].forEach(id => $(id).classList.add("hidden"));
+    $(mode).classList.remove("hidden");
+    showAuthAlert("");
+  }
+
+  function showAuthScreen(message, type = "info") {
+    $("appShell").classList.add("hidden");
+    $("authScreen").classList.remove("hidden");
+    switchAuthMode("loginForm");
+    if (message) showAuthAlert(message, type);
+  }
+
+  async function enterApp() {
+    $("authScreen").classList.add("hidden");
+    $("appShell").classList.remove("hidden");
+    renderUserHeader();
+    applyRoleVisibility();
+    populateFilterSelects();
+    $("globalMonthPicker").value = state.month;
+    setView("resumo-mensal");
+    await refreshAllData();
+    if (state.user && state.user.mustChangePassword) {
+      openChangePasswordModal(true);
+    }
+  }
+
+  function renderUserHeader() {
+    if (!state.user) return;
+    const name = state.user.name || "Policial";
+    $("userAvatar").textContent = name.trim().charAt(0).toUpperCase() || "P";
+    $("userDisplayName").textContent = name;
+    $("userDisplaySub").textContent = `${state.user.re} · ${state.user.role}`;
+    $("bannerUserName").textContent = `Você está lançando como ${name}`;
+    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.team}`;
+  }
+
+  function applyRoleVisibility() {
+    const admin = isAdmin();
+    document.querySelectorAll(".admin-only").forEach(el => {
+      el.classList.toggle("hidden", !admin);
+    });
+    if (!admin && state.view === "policiais") {
+      setView("resumo-mensal");
+    }
+  }
+
+  // ===== CARREGAMENTO DE DADOS =====
+  async function refreshAllData() {
+    try {
+      const promises = [
+        apiCall("listLaunches", { month: state.month }),
+        apiCall("listDailySheets", { month: state.month })
+      ];
+      if (isAdmin()) {
+        promises.push(apiCall("listOfficers"));
+      }
+      const [launchRes, sheetRes, offRes] = await Promise.all(promises);
+      state.launches = launchRes.launches || [];
+      state.dailySheets = sheetRes.days || [];
+      if (sheetRes.config) state.monthConfig = sheetRes.config;
+      if (offRes && offRes.officers) state.officers = offRes.officers;
+
+      renderCurrentView();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  // ===== NAVEGAÇÃO =====
+  function setView(viewName) {
+    if (viewName === "policiais" && !isAdmin()) {
+      toast("Acesso restrito ao Administrador.");
+      return;
+    }
+    state.view = viewName;
+    document.querySelectorAll(".view-panel").forEach(el => {
+      el.classList.toggle("hidden", el.id !== `view-${viewName}`);
+    });
+    document.querySelectorAll(".nav-item").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.view === viewName);
+    });
+    $("sidebar").classList.remove("open");
+    renderCurrentView();
+  }
+
+  function renderCurrentView() {
+    if (state.view === "resumo-mensal") renderResumoMensal();
+    else if (state.view === "resumo-geral") renderResumoGeral();
+    else if (state.view === "novo-lancamento") renderLaunchFormView();
+    else if (state.view === "lancamentos") renderLancamentos();
+    else if (state.view === "policiais") renderOfficers();
+    else if (state.view === "planilhas") renderPlanilhas();
+  }
+
+  // ===== CÁLCULOS DE MÉTRICAS =====
+  function num(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function computeLaunchKpis(item) {
+    const v = item.values || {};
+    const autuacoes = num(v.r51) + num(v.r52) + num(v.r53) + num(v.r54);
+    const veicFisc = ["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45"].reduce((s, k) => s + num(v[k]), 0);
+    const veicRem = ["r30", "r31", "r32", "r33", "r34", "r35"].reduce((s, k) => s + num(v[k]), 0);
+    const ocorrencias = num(v.r8);
+    const efetivo = num(v.r15);
+    const viaturas = num(v.r16) + num(v.r17);
+    return { autuacoes, veicFisc, veicRem, ocorrencias, efetivo, viaturas };
+  }
+
+  function filterLaunches({ team, activity, date, search, includeDeleted }) {
+    const q = norm(search);
+    return state.launches.filter(item => {
+      if (!includeDeleted && item.deleted) return false;
+      if (team && team !== "ALL" && item.team !== team) return false;
+      if (activity && activity !== "ALL" && item.operation !== activity) return false;
+      if (date && item.date !== date) return false;
+      if (q) {
+        const hay = norm(`${item.responsavelNome} ${item.responsavelRe} ${item.team} ${item.operation} ${item.location} ${item.area} ${item.notes}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function populateFilterSelects() {
+    const teamSelects = ["rmFilterTeam", "rgFilterTeam", "lcFilterTeam"];
+    teamSelects.forEach(id => {
+      const sel = $(id);
+      const prev = sel.value || "ALL";
+      sel.innerHTML = `<option value="ALL">Todas as equipes</option>` +
+        SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+      sel.value = prev;
+    });
+
+    const actSelects = ["rmFilterActivity", "lcFilterActivity"];
+    actSelects.forEach(id => {
+      const sel = $(id);
+      const prev = sel.value || "ALL";
+      sel.innerHTML = `<option value="ALL">Todas as atividades</option>` +
+        SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+      sel.value = prev;
+    });
+
+    // Selects do formulário de lançamento e cadastro
+    $("fTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+    $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
+      SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
+    $("fOperation").innerHTML = SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+    $("ofTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  }
+
+  function driveBadgeHtml(item) {
+    if (item.deleted) return `<span class="pill-badge red">Excluído</span>`;
+    if (item.driveStatus === "CONCLUIDO" || item.driveStatus === "SINCRONIZADO") {
+      if (item.driveUrl) {
+        return `<a href="${esc(item.driveUrl)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
+      }
+      return `<span class="pill-badge green">Modelo preenchido</span>`;
+    }
+    if (item.driveStatus === "ERRO") {
+      return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
+    }
+    return `<span class="pill-badge amber">Pendente</span>`;
+  }
+
+  // ===== VIEW 1: RESUMO MENSAL =====
+  function renderResumoMensal() {
+    const team = $("rmFilterTeam").value || "ALL";
+    const activity = $("rmFilterActivity").value || "ALL";
+    const date = $("rmFilterDate").value || "";
+    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
+
+    const teamTxt = team === "ALL" ? "Todas as equipes" : team;
+    $("rmSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}`;
+
+    let totalAut = 0, totalFisc = 0, totalOcor = 0, totalRem = 0, totalEf = 0, totalVtr = 0;
+    const daysActive = new Set();
+    const daysCount = daysInMonth(state.month);
+    const byDay = Array.from({ length: daysCount }, () => 0);
+
+    filtered.forEach(item => {
+      const k = computeLaunchKpis(item);
+      totalAut += k.autuacoes;
+      totalFisc += k.veicFisc;
+      totalOcor += k.ocorrencias;
+      totalRem += k.veicRem;
+      totalEf += k.efetivo;
+      totalVtr += k.viaturas;
+      if (item.date && item.date.startsWith(state.month)) {
+        daysActive.add(item.date);
+        const dayNum = parseInt(item.date.slice(8, 10), 10);
+        if (dayNum >= 1 && dayNum <= daysCount) byDay[dayNum - 1] += k.autuacoes;
+      }
+    });
+
+    $("kpiAutuacoes").textContent = formatInt(totalAut);
+    $("kpiVeicFisc").textContent = formatInt(totalFisc);
+    $("kpiOcorrencias").textContent = formatInt(totalOcor);
+    $("kpiVeicRem").textContent = formatInt(totalRem);
+
+    $("statLancamentos").textContent = formatInt(filtered.length);
+    $("statDias").textContent = `${daysActive.size} / ${daysCount}`;
+    $("statEfetivo").textContent = formatInt(totalEf);
+    $("statViaturas").textContent = formatInt(totalVtr);
+    $("chartDaysPill").textContent = `${daysCount} dias`;
+
+    renderDailyChart(byDay, daysCount);
+    renderLaunchTableRows($("rmRecentBody"), filtered.slice(0, 8), "Nenhum lançamento encontrado no período.");
+  }
+
+  function renderDailyChart(byDay, daysCount) {
+    const maxVal = Math.max(0, ...byDay);
+    const chartEl = $("dailyChart");
+    const axisLabels = [1, 5, 10, 15, 20, 25, daysCount];
+
+    let html = `
+      <div class="chart-yaxis">
+        <span>${formatInt(maxVal)}</span>
+        <span>0</span>
+      </div>
+    `;
+
+    byDay.forEach((val, idx) => {
+      const day = idx + 1;
+      const pct = maxVal > 0 ? Math.max(3, Math.round((val / maxVal) * 100)) : 0;
+      const showLabel = axisLabels.includes(day) ? String(day).padStart(2, "0") : "";
+      html += `
+        <div class="chart-bar-col">
+          <div class="chart-tooltip">Dia ${String(day).padStart(2, "0")}: ${formatInt(val)} autuações</div>
+          <div class="chart-bar ${val === 0 ? "zero" : ""}" style="height:${val === 0 ? 2 : pct}%;"></div>
+          ${showLabel ? `<span class="chart-xlabel">${showLabel}</span>` : ""}
+        </div>
+      `;
+    });
+
+    chartEl.innerHTML = html;
+  }
+
+  function renderLaunchTableRows(tbody, list, emptyMsg) {
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${esc(emptyMsg)}</div></td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = list.map(item => {
+      const k = computeLaunchKpis(item);
+      const metaSub = `${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
+      const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
+      return `
+        <tr>
+          <td>
+            <div class="cell-main">${formatDateBr(item.date)}</div>
+            <div class="cell-sub">${esc(metaSub)}</div>
+          </td>
+          <td>${esc(item.team)}</td>
+          <td>
+            <div class="cell-main">${esc(item.responsavelNome)}</div>
+            <div class="cell-sub">${esc(respSub)}</div>
+          </td>
+          <td><strong>${formatInt(k.autuacoes)}</strong></td>
+          <td>${driveBadgeHtml(item)}</td>
+          <td style="text-align:right;">
+            <button class="link-action" type="button" data-detail-id="${esc(item.id)}">Ver detalhes</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // ===== VIEW 2: RESUMO GERAL =====
+  function renderResumoGeral() {
+    const team = $("rgFilterTeam").value || "ALL";
+    const date = $("rgFilterDate").value || "";
+    const filtered = filterLaunches({ team, activity: "ALL", date, includeDeleted: false });
+
+    const teamTxt = team === "ALL" ? "Todas as equipes" : team;
+    const dateTxt = date ? ` · ${formatDateBr(date)}` : "";
+    $("rgSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}${dateTxt}`;
+
+    const grouped = {};
+    SCHEMA.ACTIVITY_ORDER.forEach(op => {
+      grouped[op] = {
+        count: 0, autuacoes: 0, veicFisc: 0, ocorrencias: 0, veicRem: 0, values: {}
+      };
+    });
+
+    filtered.forEach(item => {
+      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSAS";
+      const g = grouped[op];
+      const k = computeLaunchKpis(item);
+      g.count += 1;
+      g.autuacoes += k.autuacoes;
+      g.veicFisc += k.veicFisc;
+      g.ocorrencias += k.ocorrencias;
+      g.veicRem += k.veicRem;
+      Object.entries(item.values || {}).forEach(([mid, val]) => {
+        g.values[mid] = (g.values[mid] || 0) + num(val);
+      });
+    });
+
+    $("rgSummaryBody").innerHTML = SCHEMA.ACTIVITY_ORDER.map(op => {
+      const g = grouped[op];
+      const color = SCHEMA.ATIVIDADE_CORES[op] || "#6b7280";
+      return `
+        <tr style="cursor:pointer;" data-expand-op="${esc(op)}">
+          <td>
+            <span class="act-dot" style="background:${color};"></span>
+            <strong>${esc(op)}</strong>
+          </td>
+          <td>${formatInt(g.count)}</td>
+          <td>${formatInt(g.autuacoes)}</td>
+          <td>${formatInt(g.veicFisc)}</td>
+          <td>${formatInt(g.ocorrencias)}</td>
+          <td>${formatInt(g.veicRem)}</td>
+        </tr>
+      `;
+    }).join("");
+
+    $("rgActivityCards").innerHTML = SCHEMA.ACTIVITY_ORDER.map(op => {
+      const g = grouped[op];
+      const cfg = SCHEMA.ATIVIDADES[op];
+      const color = cfg.color || "#6b7280";
+      const isOpen = state.expandedActivities.has(op);
+
+      let bodyHtml = "";
+      if (isOpen) {
+        bodyHtml = `<div class="activity-acc-body">` + cfg.sections.map(sec => {
+          const rows = sec.fields.map(f => {
+            const val = f.autoTotal
+              ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(g.values[pid]), 0)
+              : num(g.values[f.id]);
+            const label = f.sheetLabel || f.label;
+            return `<div class="ind-row"><span>${esc(label)}</span><strong>${formatInt(val)}</strong></div>`;
+          }).join("");
+          return `<div class="ind-section-title">${esc(sec.title)}</div>${rows}`;
+        }).join("") + `</div>`;
+      }
+
+      return `
+        <div id="acc-${esc(op.replace(/\W+/g, "_"))}" class="activity-acc-card" style="border-left-color:${color};">
+          <button class="activity-acc-head" type="button" data-toggle-op="${esc(op)}">
+            <div class="activity-acc-title">
+              <span class="act-dot" style="background:${color};margin-right:0;"></span>
+              <span>${esc(op)}</span>
+            </div>
+            <div class="activity-acc-meta">${formatInt(g.count)} ${g.count === 1 ? "lançamento" : "lançamentos"}</div>
+          </button>
+          ${bodyHtml}
+        </div>
+      `;
+    }).join("");
+  }
+
+  // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
+  function startNewLaunch() {
+    state.editingLaunch = null;
+    state.formValues = {};
+    state.formBos = [];
+    $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
+    $("nlTitle").textContent = "Novo lançamento";
+    $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
+    $("btnCancelEdit").classList.add("hidden");
+    $("fOperation").disabled = false;
+
+    $("fDate").value = todayIso();
+    $("fTeam").value = (state.user && SCHEMA.EQUIPES.includes(state.user.team)) ? state.user.team : "ADM";
+    $("fOperation").value = "RDA";
+    $("fShift").value = "";
+    $("fStartTime").value = "";
+    $("fEndTime").value = "";
+    $("fLocation").value = "";
+    $("fArea").value = CFG.DEFAULT_AREA || "1º BPTran / 2ª Cia";
+    $("fOsNumber").value = "";
+    $("fNotes").value = "";
+    $("metricSearch").value = "";
+
+    loadDraftForCurrentOp();
+    setView("novo-lancamento");
+  }
+
+  function startEditLaunch(launch) {
+    state.editingLaunch = launch;
+    state.formValues = { ...(launch.values || {}) };
+    state.formBos = (launch.bo || []).map(b => ({ ...b }));
+
+    $("nlEyebrow").textContent = "RETIFICAÇÃO DE ENVIO";
+    $("nlTitle").textContent = `Editar lançamento · ${formatDateBr(launch.date)}`;
+    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} (${launch.team} · ${launch.operation}).`;
+    $("btnCancelEdit").classList.remove("hidden");
+
+    $("fDate").value = launch.date || todayIso();
+    $("fTeam").value = launch.team || "ADM";
+    $("fOperation").value = launch.operation || "RDA";
+    $("fOperation").disabled = true; // preserva chave única no Sheets diário
+    $("fShift").value = launch.shift || "";
+    $("fStartTime").value = launch.startTime || "";
+    $("fEndTime").value = launch.endTime || "";
+    $("fLocation").value = launch.location || "";
+    $("fArea").value = launch.area || "";
+    $("fOsNumber").value = launch.osNumber || "";
+    $("fNotes").value = launch.notes || "";
+    $("metricSearch").value = "";
+
+    setView("novo-lancamento");
+  }
+
+  function draftStorageKey(op) {
+    const re = state.user ? state.user.re : "anon";
+    return `${LS_DRAFT_PREFIX}${re}_${op}`;
+  }
+
+  function saveDraft() {
+    if (state.editingLaunch || state.view !== "novo-lancamento") return;
+    const op = $("fOperation").value || "RDA";
+    try {
+      localStorage.setItem(draftStorageKey(op), JSON.stringify({
+        date: $("fDate").value,
+        team: $("fTeam").value,
+        shift: $("fShift").value,
+        startTime: $("fStartTime").value,
+        endTime: $("fEndTime").value,
+        location: $("fLocation").value,
+        area: $("fArea").value,
+        osNumber: $("fOsNumber").value,
+        notes: $("fNotes").value,
+        values: state.formValues,
+        bo: state.formBos
+      }));
+    } catch (e) {}
+  }
+
+  function loadDraftForCurrentOp() {
+    if (state.editingLaunch) return;
+    const op = $("fOperation").value || "RDA";
+    try {
+      const raw = localStorage.getItem(draftStorageKey(op));
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.date) $("fDate").value = d.date;
+      if (d.team) $("fTeam").value = d.team;
+      if (d.shift) $("fShift").value = d.shift;
+      if (d.startTime) $("fStartTime").value = d.startTime;
+      if (d.endTime) $("fEndTime").value = d.endTime;
+      if (d.location) $("fLocation").value = d.location;
+      if (d.area) $("fArea").value = d.area;
+      if (d.osNumber) $("fOsNumber").value = d.osNumber;
+      if (d.notes) $("fNotes").value = d.notes;
+      state.formValues = d.values || {};
+      state.formBos = Array.isArray(d.bo) ? d.bo : [];
+    } catch (e) {}
+  }
+
+  function clearDraftForCurrentOp() {
+    const op = $("fOperation").value || "RDA";
+    try { localStorage.removeItem(draftStorageKey(op)); } catch (e) {}
+  }
+
+  function applyTeamShiftRules() {
+    const team = $("fTeam").value;
+    const op = $("fOperation").value;
+    const isDejemTeam = /^DEJEM\b/i.test(team);
+    const isDelegadaTeam = /^DELEGADA\b/i.test(team);
+
+    // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
+    if (isDejemTeam || isDelegadaTeam) {
+      if (/noturn/i.test(team)) $("fShift").value = "Noturno";
+      else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
+      else if (/matut/i.test(team)) $("fShift").value = "Matutino";
+    }
+
+    const showRouting = op === "RDA" && (isDejemTeam || isDelegadaTeam);
+    $("routingHint").classList.toggle("hidden", !showRouting);
+
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    $("osNumberWrap").classList.toggle("hidden", !cfg.hasOsNumber);
+    $("btnAddBo").classList.toggle("hidden", !cfg.supportsBo);
+    if (!cfg.supportsBo) state.formBos = [];
+  }
+
+  function recalcFormTotals() {
+    Object.entries(SCHEMA.TOTAIS).forEach(([totalId, partIds]) => {
+      const sum = partIds.reduce((acc, pid) => acc + num(state.formValues[pid]), 0);
+      state.formValues[totalId] = sum;
+      const inp = document.querySelector(`[data-metric-id="${totalId}"]`);
+      if (inp) inp.value = sum > 0 ? String(sum) : "0";
+    });
+  }
+
+  function renderLaunchFormView() {
+    if (!isAdmin()) {
+      $("fDate").max = todayIso();
+    } else {
+      $("fDate").removeAttribute("max");
+    }
+
+    applyTeamShiftRules();
+    renderMetricSections();
+    renderBoRows();
+  }
+
+  function renderMetricSections() {
+    const op = $("fOperation").value || "RDA";
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const q = norm($("metricSearch").value);
+
+    recalcFormTotals();
+
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
+
+    let totalFilled = 0;
+    const html = cfg.sections.map((sec, idx) => {
+      const secKey = `${op}::${sec.title}`;
+      const matchingFields = sec.fields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
+      if (q && !matchingFields.length) return "";
+
+      let secFilled = 0;
+      sec.fields.forEach(f => {
+        if (!f.lockedInRda && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") {
+          secFilled++;
+          if (!f.autoTotal) totalFilled++;
+        }
+      });
+
+      const isCollapsed = !q && state.collapsedSections.has(secKey);
+      const bodyHtml = isCollapsed ? "" : `
+        <div class="form-section-grid">
+          ${matchingFields.map(f => {
+            const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
+            const isLocked = !!f.lockedInRda || !!f.autoTotal;
+            const reqStar = (op === "RDA" && f.requiredInRda) ? `<span class="req-star">*</span>` : "";
+            const subNote = f.lockedInRda
+              ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
+              : f.autoTotal
+                ? `<div class="metric-item-sub">Calculado automaticamente</div>`
+                : "";
+            return `
+              <div class="metric-item ${isLocked ? "locked" : ""}">
+                <div>
+                  <div class="metric-item-label">${esc(f.label)}${reqStar}</div>
+                  ${subNote}
+                </div>
+                <input
+                  class="input metric-num-input"
+                  data-metric-id="${esc(f.id)}"
+                  type="number"
+                  min="0"
+                  step="${f.step || "1"}"
+                  ${isLocked ? "readonly tabindex='-1'" : ""}
+                  placeholder="${f.lockedInRda ? "—" : "0"}"
+                  value="${f.lockedInRda ? "" : esc(val)}"
+                />
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+
+      return `
+        <div class="form-section-box">
+          <button class="form-section-head" type="button" data-toggle-sec="${esc(secKey)}">
+            <span>${isCollapsed ? "▸" : "▾"} ${esc(sec.title)}</span>
+            <span class="pill-badge">${secFilled} / ${sec.fields.length}</span>
+          </button>
+          ${bodyHtml}
+        </div>
+      `;
+    }).join("");
+
+    $("metricSectionsWrap").innerHTML = html || `<div class="empty-state">Nenhum indicador encontrado para "${esc($("metricSearch").value)}".</div>`;
+    $("filledCountBadge").textContent = `${totalFilled} ${totalFilled === 1 ? "campo preenchido" : "campos preenchidos"}`;
+  }
+
+  function renderBoRows() {
+    const op = $("fOperation").value || "RDA";
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const wrap = $("boListWrap");
+    if (!cfg.supportsBo) {
+      wrap.innerHTML = "";
+      return;
+    }
+    if (!state.formBos.length) {
+      wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência registrada para o quadro da 2ª Cia.</p>`;
+      return;
+    }
+    wrap.innerHTML = state.formBos.map((b, i) => `
+      <div class="bo-row" data-bo-index="${i}">
+        <div class="field-group">
+          <label class="field-label">VTR</label>
+          <input class="input" data-bo-field="vehicle" type="text" placeholder="Ex.: T-01215" value="${esc(b.vehicle || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Talão</label>
+          <input class="input" data-bo-field="ticket" type="text" placeholder="Ex.: 05359" value="${esc(b.ticket || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Natureza / BOPC</label>
+          <input class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12 ou BOPC QR3947" value="${esc(b.nature || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">DP / Destino</label>
+          <input class="input" data-bo-field="station" type="text" placeholder="Ex.: 89º DP NOC" value="${esc(b.station || "")}" />
+        </div>
+        <button class="btn btn-danger btn-sm" type="button" data-remove-bo="${i}">Remover</button>
+      </div>
+    `).join("");
+  }
+
+  function collectCleanValues(op) {
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const allowed = new Set();
+    cfg.sections.forEach(s => s.fields.forEach(f => {
+      if (!f.lockedInRda && !f.autoTotal) allowed.add(f.id);
+    }));
+    const clean = {};
+    allowed.forEach(id => {
+      const raw = state.formValues[id];
+      if (raw !== undefined && raw !== "") {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0) clean[id] = n;
+      }
+    });
+    return clean;
+  }
+
+  function validateLaunchForm() {
+    const date = $("fDate").value;
+    const team = $("fTeam").value;
+    const shift = $("fShift").value;
+    const op = $("fOperation").value;
+
+    if (!date) return "Informe a data de início do serviço.";
+    if (!isAdmin() && date > todayIso()) {
+      return "Somente administradores podem lançar datas futuras.";
+    }
+    if (!team) return "Selecione a equipe / pelotão.";
+    if (!shift) return "Selecione o turno do serviço.";
+
+    const cfg = SCHEMA.ATIVIDADES[op];
+    if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
+      return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
+    }
+
+    if (op === "RDA") {
+      const missing = [];
+      cfg.sections.forEach(s => s.fields.forEach(f => {
+        if (f.requiredInRda) {
+          const val = state.formValues[f.id];
+          if (val === undefined || val === "") missing.push(f.label);
+        }
+      }));
+      if (missing.length) {
+        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
+      }
+    }
+
+    return null;
+  }
+
+  function buildWhatsappText(item) {
+    const op = item.operation;
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const vals = item.values || {};
+    const lines = [
+      item.version > 1 ? "RDA DIÁRIO 2ª CIA — RETIFICADO" : "RDA DIÁRIO 2ª CIA",
+      `Data: ${formatDateBr(item.date)}`,
+      `Equipe: ${item.team}`,
+      `Turno: ${item.shift}`,
+      `Atividade: ${op}`,
+      `Responsável: ${item.responsavelNome} (${item.responsavelRe})`
+    ];
+    if (item.startTime || item.endTime) lines.push(`Horário: ${item.startTime || "--:--"} às ${item.endTime || "--:--"}`);
+    if (item.location) lines.push(`Local: ${item.location}`);
+    if (item.area) lines.push(`Área/CPA: ${item.area}`);
+    if (item.osNumber) lines.push(`OS Nº: ${item.osNumber}`);
+
+    cfg.sections.forEach(sec => {
+      const secLines = [];
+      sec.fields.forEach(f => {
+        const v = f.autoTotal
+          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
+          : num(vals[f.id]);
+        if (v > 0) secLines.push(`${f.sheetLabel || f.label}: ${v}`);
+      });
+      if (secLines.length) {
+        lines.push("", sec.title.toUpperCase(), ...secLines);
+      }
+    });
+
+    if (Array.isArray(item.bo) && item.bo.length) {
+      lines.push("", "OCORRÊNCIAS / BOs:");
+      item.bo.forEach(b => {
+        lines.push(`- VTR: ${b.vehicle || "-"} | Talão: ${b.ticket || "-"} | Nat: ${b.nature || "-"} | DP: ${b.station || "-"}`);
+      });
+    }
+    if (item.notes && item.notes.trim()) {
+      lines.push("", "OBSERVAÇÕES:", item.notes.trim());
+    }
+    return lines.join("\n");
+  }
+
+  async function copyToClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    }
+  }
+
+  // ===== VIEW 4: LANÇAMENTOS =====
+  function renderLancamentos() {
+    const team = $("lcFilterTeam").value || "ALL";
+    const activity = $("lcFilterActivity").value || "ALL";
+    const date = $("lcFilterDate").value || "";
+    const search = $("lcSearch").value || "";
+    const showDeleted = $("lcShowDeleted").checked;
+
+    const deletedCount = state.launches.filter(x => x.deleted).length;
+    $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${deletedCount})`;
+
+    const filtered = filterLaunches({ team, activity, date, search, includeDeleted: showDeleted });
+    $("lcCountTitle").textContent = `${filtered.length} ${filtered.length === 1 ? "lançamento encontrado" : "lançamentos encontrados"}`;
+    $("lcMonthPill").textContent = formatMonthLabel(state.month);
+
+    renderLaunchTableRows($("lcTableBody"), filtered, "Nenhum lançamento encontrado com esses filtros.");
+  }
+
+  function openDetailModal(launchId) {
+    const item = state.launches.find(x => x.id === launchId);
+    if (!item) return;
+
+    const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
+    const vals = item.values || {};
+
+    $("detailTitle").textContent = `${item.operation} · ${formatDateBr(item.date)}`;
+    $("detailSub").textContent = `${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
+
+    let body = `
+      <div class="form-grid-2" style="margin-bottom:14px;">
+        <div><strong>Local:</strong> ${esc(item.location || "—")}</div>
+        <div><strong>Área/CPA:</strong> ${esc(item.area || "—")}</div>
+        <div><strong>Horário:</strong> ${esc(item.startTime && item.endTime ? `${item.startTime} às ${item.endTime}` : "—")}</div>
+        <div><strong>Drive:</strong> ${driveBadgeHtml(item)}</div>
+      </div>
+    `;
+
+    if (item.driveError) {
+      body += `<div class="auth-alert error">Motivo no Drive: ${esc(item.driveError)}</div>`;
+    }
+
+    const filledHtml = cfg.sections.map(sec => {
+      const rows = sec.fields.map(f => {
+        const v = f.autoTotal
+          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
+          : num(vals[f.id]);
+        if (!v) return "";
+        return `<div class="ind-row"><span>${esc(f.sheetLabel || f.label)}</span><strong>${formatInt(v)}</strong></div>`;
+      }).filter(Boolean).join("");
+      return rows ? `<div class="ind-section-title">${esc(sec.title)}</div>${rows}` : "";
+    }).filter(Boolean).join("");
+
+    body += filledHtml || `<p class="page-sub">Todos os indicadores numéricos estão zerados.</p>`;
+
+    if (item.bo && item.bo.length) {
+      body += `<div class="ind-section-title">BOs / BOPMs</div>` + item.bo.map(b =>
+        `<div class="ind-row"><span>VTR ${esc(b.vehicle)} · Talão ${esc(b.ticket)} · ${esc(b.nature)}</span><strong>${esc(b.station)}</strong></div>`
+      ).join("");
+    }
+    if (item.notes) {
+      body += `<div class="ind-section-title">Observações</div><p class="page-sub">${esc(item.notes)}</p>`;
+    }
+
+    const waText = buildWhatsappText(item);
+    body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
+    $("detailBody").innerHTML = body;
+
+    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
+    const canDelete = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe));
+
+    const actions = [
+      `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
+      `<button class="btn btn-wa" type="button" id="mdlShareWa">WhatsApp</button>`
+    ];
+    if (!item.deleted && item.driveStatus !== "CONCLUIDO") {
+      actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Re-sincronizar planilha</button>`);
+    }
+    if (canEdit) {
+      actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
+    }
+    if (canDelete) {
+      actions.push(`<button class="btn btn-danger" type="button" id="mdlDelete">Excluir</button>`);
+    }
+
+    $("detailActions").innerHTML = actions.join("");
+    $("detailModal").classList.remove("hidden");
+
+    $("mdlCopyWa").onclick = async () => {
+      await copyToClipboard(waText);
+      toast("Resumo copiado.");
+    };
+    $("mdlShareWa").onclick = () => {
+      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank");
+    };
+    if ($("mdlRetryDrive")) {
+      $("mdlRetryDrive").onclick = async () => {
+        try {
+          await apiCall("syncLaunchToSheet", { id: item.id });
+          toast("Planilha diária sincronizada!");
+          $("detailModal").classList.add("hidden");
+          await refreshAllData();
+        } catch (err) { toast(err.message); }
+      };
+    }
+    if ($("mdlEdit")) {
+      $("mdlEdit").onclick = () => {
+        $("detailModal").classList.add("hidden");
+        startEditLaunch(item);
+      };
+    }
+    if ($("mdlDelete")) {
+      $("mdlDelete").onclick = async () => {
+        if (!confirm("Excluir este lançamento? Os valores também serão estornados da planilha diária.")) return;
+        try {
+          await apiCall("deleteLaunch", { id: item.id });
+          toast("Lançamento excluído e planilha diária atualizada.");
+          $("detailModal").classList.add("hidden");
+          await refreshAllData();
+        } catch (err) { toast(err.message); }
+      };
+    }
+  }
+
+  // ===== VIEW 5: POLICIAIS (ADMIN) =====
+  function renderOfficers() {
+    const q = norm($("officerSearch").value);
+    const filtered = state.officers.filter(o => {
+      if (!q) return true;
+      return norm(`${o.name} ${o.re} ${o.team} ${o.email} ${o.role}`).includes(q);
+    });
+
+    $("officerCountLabel").textContent = `${filtered.length} de ${state.officers.length} policiais`;
+
+    if (!filtered.length) {
+      $("officersBody").innerHTML = `<tr><td colspan="6"><div class="empty-state">Nenhum policial encontrado.</div></td></tr>`;
+      return;
+    }
+
+    $("officersBody").innerHTML = filtered.map(o => `
+      <tr>
+        <td>
+          <div class="cell-main">${esc(o.name)}</div>
+          <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
+        </td>
+        <td>${esc(o.re)}</td>
+        <td>${esc(o.team)}</td>
+        <td>${esc(o.email || "—")}</td>
+        <td>
+          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
+        </td>
+        <td>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
+            <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
+            <button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
+              ${o.active ? "Desativar" : "Reativar"}
+            </button>
+          </div>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  function openOfficerModal(officer = null) {
+    $("ofId").value = officer ? officer.id : "";
+    $("ofName").value = officer ? officer.name : "";
+    $("ofRe").value = officer ? officer.re : "";
+    $("ofEmail").value = officer ? (officer.email || "") : "";
+    $("ofTeam").value = officer ? officer.team : "ADM";
+    $("ofRole").value = officer ? officer.role : "Policial";
+    $("ofPass").value = "";
+
+    if (officer) {
+      $("officerModalTitle").textContent = "Editar policial";
+      $("officerModalSub").textContent = "Atualize nome, identificação, e-mail, equipe ou perfil.";
+      $("ofPassWrap").classList.add("hidden");
+      $("ofPass").required = false;
+      $("ofSubmitBtn").textContent = "Salvar alterações";
+    } else {
+      $("officerModalTitle").textContent = "Cadastrar policial";
+      $("officerModalSub").textContent = "Crie uma identificação individual e uma senha temporária.";
+      $("ofPassWrap").classList.remove("hidden");
+      $("ofPass").required = true;
+      $("ofSubmitBtn").textContent = "Cadastrar policial";
+    }
+
+    $("officerModal").classList.remove("hidden");
+  }
+
+  // ===== VIEW 6: PLANILHAS DIÁRIAS =====
+  function renderPlanilhas() {
+    const ymCode = state.month.replace("-", "_");
+    $("cfgMonthCode").textContent = ymCode;
+    $("cfgFolderId").value = state.monthConfig.folderId || "";
+    $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
+
+    const tbody = $("dailySheetsBody");
+    if (!state.dailySheets.length) {
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Nenhum lançamento registrado neste mês ainda. Assim que o primeiro policial enviar um resultado, o dia aparecerá aqui vinculado à planilha no Drive.</div></td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = state.dailySheets.map(d => {
+      const badge = d.pendingCount > 0
+        ? `<span class="pill-badge amber">${d.pendingCount} pendente(s)</span>`
+        : d.errorCount > 0
+          ? `<span class="pill-badge red">${d.errorCount} erro(s)</span>`
+          : `<span class="pill-badge green">Organizado</span>`;
+
+      const linkHtml = d.spreadsheetUrl
+        ? `<a href="${esc(d.spreadsheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
+        : `<span class="page-sub">Aguardando criação na pasta do mês</span>`;
+
+      return `
+        <tr>
+          <td><strong>${formatDateBr(d.date)}</strong></td>
+          <td>${linkHtml}</td>
+          <td>${formatInt(d.totalCount)}</td>
+          <td>${badge}</td>
+          <td>
+            <button class="btn btn-secondary btn-sm" type="button" data-sync-day="${esc(d.date)}">Sincronizar dia</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function openChangePasswordModal(forced) {
+    $("cpCurrent").value = "";
+    $("cpNew").value = "";
+    $("cpConfirm").value = "";
+    $("cpCurrentWrap").classList.toggle("hidden", !!forced);
+    $("cpCurrent").required = !forced;
+    $("cpCloseBtn").classList.toggle("hidden", !!forced);
+    $("cpTitle").textContent = forced ? "Defina sua senha pessoal" : "Alterar minha senha";
+    $("cpSub").textContent = forced
+      ? "Você entrou com uma senha temporária. Cadastre sua nova senha para continuar."
+      : "Escolha uma nova senha com pelo menos 6 caracteres.";
+    $("changePassModal").classList.remove("hidden");
+  }
+
+  function openDayExportModal() {
+    const team = $("rmFilterTeam").value || "ALL";
+    const activity = $("rmFilterActivity").value || "ALL";
+    const date = $("rmFilterDate").value || "";
+    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
+
+    const title = date ? `Resumo do dia ${formatDateBr(date)}` : `Resumo de ${formatMonthLabel(state.month)}`;
+    let aut = 0, fisc = 0, rem = 0, ocor = 0, ef = 0, vtr = 0;
+    filtered.forEach(item => {
+      const k = computeLaunchKpis(item);
+      aut += k.autuacoes; fisc += k.veicFisc; rem += k.veicRem; ocor += k.ocorrencias; ef += k.efetivo; vtr += k.viaturas;
+    });
+
+    const summaryTxt = [
+      `RDA 2ª CIA · 1º BPTRAN — ${title.toUpperCase()}`,
+      `Filtro equipe: ${team === "ALL" ? "Todas" : team} | Atividade: ${activity === "ALL" ? "Todas" : activity}`,
+      `Lançamentos: ${filtered.length}`,
+      `Autuações: ${aut}`,
+      `Veículos fiscalizados: ${fisc}`,
+      `Veículos removidos: ${rem}`,
+      `Ocorrências atendidas: ${ocor}`,
+      `Efetivo empregado (soma): ${ef} | Viaturas: ${vtr}`
+    ].join("\n");
+
+    $("detailTitle").textContent = title;
+    $("detailSub").textContent = `${filtered.length} lançamentos considerados no filtro atual`;
+    $("detailBody").innerHTML = `<div class="pre-whatsapp">${esc(summaryTxt)}</div>`;
+    $("detailActions").innerHTML = `
+      <button class="btn btn-secondary" type="button" id="expCopyBtn">Copiar resumo</button>
+      <button class="btn btn-wa" type="button" id="expWaBtn">WhatsApp</button>
+      <button class="btn btn-primary" type="button" id="expCsvBtn">Baixar CSV</button>
+    `;
+    $("detailModal").classList.remove("hidden");
+
+    $("expCopyBtn").onclick = async () => { await copyToClipboard(summaryTxt); toast("Resumo copiado."); };
+    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank"); };
+    $("expCsvBtn").onclick = () => {
+      const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
+      const rows = filtered.map(it => {
+        const k = computeLaunchKpis(it);
+        return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
+          .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
+      });
+      const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `RDA_2CIA_${date || state.month}.csv`;
+      a.click();
+    };
+  }
+
+  // ===== EVENTOS =====
+  function bindEvents() {
+    // Login & Auth
+    $("btnShowReset").onclick = () => {
+      state.resetPending = false;
+      $("resetStep2").classList.add("hidden");
+      $("btnResetSubmit").textContent = "Enviar código por e-mail";
+      switchAuthMode("resetForm");
+    };
+    $("btnBackFromReset").onclick = () => switchAuthMode("loginForm");
+    $("btnShowBootstrap").onclick = () => switchAuthMode("bootstrapForm");
+    $("btnBackFromBoot").onclick = () => switchAuthMode("loginForm");
+    $("btnShowConfig").onclick = () => {
+      $("cfgWebappUrl").value = getWebappUrl();
+      $("configUrlModal").classList.remove("hidden");
+    };
+
+    $("loginForm").onsubmit = async (e) => {
+      e.preventDefault();
+      showAuthAlert("");
+      const btn = $("btnLogin");
+      btn.disabled = true;
+      try {
+        const res = await apiCall("login", {
+          re: $("loginRe").value.trim(),
+          password: $("loginPass").value
+        }, { skipAuth: true });
+        saveSession(res.token, res.user);
+        $("loginPass").value = "";
+        await enterApp();
+      } catch (err) {
+        showAuthAlert(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    $("resetForm").onsubmit = async (e) => {
+      e.preventDefault();
+      showAuthAlert("");
+      const btn = $("btnResetSubmit");
+      btn.disabled = true;
+      try {
+        if (!state.resetPending) {
+          await apiCall("requestPasswordReset", {
+            re: $("resetRe").value.trim(),
+            email: $("resetEmail").value.trim()
+          }, { skipAuth: true });
+          state.resetPending = true;
+          $("resetStep2").classList.remove("hidden");
+          $("btnResetSubmit").textContent = "Redefinir senha agora";
+          showAuthAlert("Se o RE e o e-mail conferirem, enviamos um código de 6 dígitos para o seu e-mail.", "success");
+        } else {
+          await apiCall("confirmPasswordReset", {
+            re: $("resetRe").value.trim(),
+            email: $("resetEmail").value.trim(),
+            code: $("resetCode").value.trim(),
+            newPassword: $("resetNewPass").value
+          }, { skipAuth: true });
+          showAuthAlert("Senha redefinida com sucesso! Faça login com a nova senha.", "success");
+          setTimeout(() => switchAuthMode("loginForm"), 1400);
+        }
+      } catch (err) {
+        showAuthAlert(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    $("bootstrapForm").onsubmit = async (e) => {
+      e.preventDefault();
+      showAuthAlert("");
+      const btn = $("btnBootSubmit");
+      btn.disabled = true;
+      try {
+        const res = await apiCall("bootstrapAdmin", {
+          name: $("bootName").value.trim(),
+          re: $("bootRe").value.trim(),
+          email: $("bootEmail").value.trim(),
+          password: $("bootPass").value
+        }, { skipAuth: true });
+        saveSession(res.token, res.user);
+        await enterApp();
+        toast("Administrador inicial criado com sucesso!");
+      } catch (err) {
+        showAuthAlert(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    // Header / Sidebar / Nav
+    $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
+    $("btnLogout").onclick = () => { clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
+    $("btnSwitchUser").onclick = () => { clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
+    $("userProfileBtn").onclick = () => openChangePasswordModal(false);
+
+    $("globalMonthPicker").onchange = async (e) => {
+      if (!e.target.value) return;
+      state.month = e.target.value;
+      await refreshAllData();
+    };
+
+    document.querySelectorAll(".nav-item").forEach(btn => {
+      btn.onclick = () => {
+        if (btn.dataset.view === "novo-lancamento") startNewLaunch();
+        else setView(btn.dataset.view);
+      };
+    });
+
+    document.querySelectorAll("[data-go-new]").forEach(btn => {
+      btn.onclick = () => startNewLaunch();
+    });
+
+    document.querySelectorAll(".btn-refresh-data").forEach(btn => {
+      btn.onclick = () => refreshAllData();
+    });
+
+    $("btnViewAllLancamentos").onclick = () => setView("lancamentos");
+    $("btnExportDay").onclick = openDayExportModal;
+
+    // Filtros Resumo Mensal
+    ["rmFilterTeam", "rmFilterActivity", "rmFilterDate"].forEach(id => {
+      $(id).onchange = renderResumoMensal;
+    });
+    $("rmClearFilters").onclick = () => {
+      $("rmFilterTeam").value = "ALL";
+      $("rmFilterActivity").value = "ALL";
+      $("rmFilterDate").value = "";
+      renderResumoMensal();
+    };
+
+    // Filtros Resumo Geral
+    ["rgFilterTeam", "rgFilterDate"].forEach(id => {
+      $(id).onchange = renderResumoGeral;
+    });
+    $("rgClearFilters").onclick = () => {
+      $("rgFilterTeam").value = "ALL";
+      $("rgFilterDate").value = "";
+      renderResumoGeral();
+    };
+
+    $("rgSummaryBody").onclick = (e) => {
+      const tr = e.target.closest("[data-expand-op]");
+      if (!tr) return;
+      const op = tr.dataset.expandOp;
+      state.expandedActivities.add(op);
+      renderResumoGeral();
+      const target = $(`acc-${op.replace(/\W+/g, "_")}`);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+
+    $("rgActivityCards").onclick = (e) => {
+      const btn = e.target.closest("[data-toggle-op]");
+      if (!btn) return;
+      const op = btn.dataset.toggleOp;
+      if (state.expandedActivities.has(op)) state.expandedActivities.delete(op);
+      else state.expandedActivities.add(op);
+      renderResumoGeral();
+    };
+
+    // Filtros Lançamentos
+    ["lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
+      $(id).onchange = renderLancamentos;
+    });
+    $("lcSearch").oninput = renderLancamentos;
+    $("lcClearFilters").onclick = () => {
+      $("lcFilterTeam").value = "ALL";
+      $("lcFilterActivity").value = "ALL";
+      $("lcFilterDate").value = "";
+      $("lcSearch").value = "";
+      $("lcShowDeleted").checked = false;
+      renderLancamentos();
+    };
+
+    // Ver detalhes (delegado para tabelas)
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-detail-id]");
+      if (btn) openDetailModal(btn.dataset.detailId);
+      const closeTarget = e.target.closest("[data-close-modal]");
+      if (closeTarget) $(closeTarget.dataset.closeModal).classList.add("hidden");
+    });
+
+    // Formulário de lançamento
+    $("fTeam").onchange = () => { applyTeamShiftRules(); saveDraft(); };
+    $("fOperation").onchange = () => {
+      if (!state.editingLaunch) {
+        state.formValues = {};
+        state.formBos = [];
+        loadDraftForCurrentOp();
+      }
+      renderLaunchFormView();
+    };
+    ["fDate", "fShift", "fStartTime", "fEndTime", "fLocation", "fArea", "fOsNumber", "fNotes"].forEach(id => {
+      $(id).addEventListener("input", saveDraft);
+      $(id).addEventListener("change", saveDraft);
+    });
+
+    $("metricSearch").oninput = renderMetricSections;
+
+    $("metricSectionsWrap").addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-metric-id]");
+      if (!inp) return;
+      const id = inp.dataset.metricId;
+      state.formValues[id] = inp.value;
+      recalcFormTotals();
+      const op = $("fOperation").value;
+      const cfg = SCHEMA.ATIVIDADES[op];
+      let filled = 0;
+      cfg.sections.forEach(s => s.fields.forEach(f => {
+        if (!f.lockedInRda && !f.autoTotal && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
+      }));
+      $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
+      saveDraft();
+    });
+
+    $("metricSectionsWrap").addEventListener("click", (e) => {
+      const head = e.target.closest("[data-toggle-sec]");
+      if (!head) return;
+      const k = head.dataset.toggleSec;
+      if (state.collapsedSections.has(k)) state.collapsedSections.delete(k);
+      else state.collapsedSections.add(k);
+      renderMetricSections();
+    });
+
+    $("btnAddBo").onclick = () => {
+      state.formBos.push({ vehicle: "", ticket: "", nature: "", station: "" });
+      renderBoRows();
+      saveDraft();
+    };
+
+    $("boListWrap").addEventListener("input", (e) => {
+      const row = e.target.closest("[data-bo-index]");
+      if (!row) return;
+      const idx = Number(row.dataset.boIndex);
+      const field = e.target.dataset.boField;
+      if (state.formBos[idx] && field) {
+        state.formBos[idx][field] = e.target.value;
+        saveDraft();
+      }
+    });
+
+    $("boListWrap").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-remove-bo]");
+      if (!btn) return;
+      state.formBos.splice(Number(btn.dataset.removeBo), 1);
+      renderBoRows();
+      saveDraft();
+    });
+
+    $("btnClearDraft").onclick = () => {
+      if (!confirm("Limpar todos os valores preenchidos neste formulário?")) return;
+      state.formValues = {};
+      state.formBos = [];
+      $("fNotes").value = "";
+      clearDraftForCurrentOp();
+      renderLaunchFormView();
+      toast("Campos limpos.");
+    };
+
+    $("btnCancelEdit").onclick = () => {
+      state.editingLaunch = null;
+      setView("lancamentos");
+    };
+
+    $("btnCopyWhats").onclick = async () => {
+      const op = $("fOperation").value;
+      const tmp = {
+        version: state.editingLaunch ? state.editingLaunch.version + 1 : 1,
+        date: $("fDate").value,
+        team: $("fTeam").value,
+        shift: $("fShift").value,
+        operation: op,
+        startTime: $("fStartTime").value,
+        endTime: $("fEndTime").value,
+        location: $("fLocation").value.trim(),
+        area: $("fArea").value.trim(),
+        osNumber: $("fOsNumber").value.trim(),
+        notes: $("fNotes").value.trim(),
+        bo: state.formBos,
+        values: collectCleanValues(op),
+        responsavelNome: state.user ? state.user.name : "",
+        responsavelRe: state.user ? state.user.re : ""
+      };
+      await copyToClipboard(buildWhatsappText(tmp));
+      toast("Texto copiado para WhatsApp.");
+    };
+
+    $("launchForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const errMsg = validateLaunchForm();
+      if (errMsg) {
+        toast(errMsg);
+        return;
+      }
+
+      const op = $("fOperation").value;
+      const team = $("fTeam").value;
+      const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
+
+      const btn = $("btnSubmitLaunch");
+      btn.disabled = true;
+      btn.textContent = "Enviando e sincronizando...";
+
+      try {
+        const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
+        const payload = {
+          id: state.editingLaunch ? state.editingLaunch.id : undefined,
+          version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
+          date: $("fDate").value,
+          team,
+          shift: $("fShift").value,
+          operation: op,
+          startTime: $("fStartTime").value,
+          endTime: $("fEndTime").value,
+          location: $("fLocation").value.trim(),
+          area: $("fArea").value.trim(),
+          osNumber: $("fOsNumber").value.trim(),
+          notes: $("fNotes").value.trim(),
+          bo: cleanBo,
+          routingVersion: isDejemOrDelegadaRda ? 1 : undefined,
+          values: collectCleanValues(op)
+        };
+
+        const res = await apiCall("submitLaunch", { registro: payload });
+        clearDraftForCurrentOp();
+        state.editingLaunch = null;
+        state.month = payload.date.slice(0, 7);
+        $("globalMonthPicker").value = state.month;
+        await refreshAllData();
+
+        if (res.driveError) {
+          toast("Lançamento salvo no sistema, mas houve aviso na planilha diária: " + res.driveError);
+        } else {
+          toast("Lançamento enviado e organizado na planilha do dia!");
+        }
+        setView("lancamentos");
+        if (res.launch && res.launch.id) openDetailModal(res.launch.id);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Enviar e sincronizar planilha";
+      }
+    };
+
+    // Policiais (Admin)
+    $("officerSearch").oninput = renderOfficers;
+    $("btnOpenNewOfficer").onclick = () => openOfficerModal(null);
+
+    $("officersBody").onclick = async (e) => {
+      const editId = e.target.closest("[data-edit-officer]")?.dataset.editOfficer;
+      const resetId = e.target.closest("[data-reset-officer]")?.dataset.resetOfficer;
+      const toggleId = e.target.closest("[data-toggle-officer]")?.dataset.toggleOfficer;
+
+      if (editId) {
+        const off = state.officers.find(o => o.id === editId);
+        if (off) openOfficerModal(off);
+      } else if (resetId) {
+        const off = state.officers.find(o => o.id === resetId);
+        if (!off) return;
+        $("raUserId").value = off.id;
+        $("raNewPass").value = "";
+        $("resetAdminSub").textContent = `Policial: ${off.name} (${off.re})`;
+        $("resetAdminModal").classList.remove("hidden");
+      } else if (toggleId) {
+        const off = state.officers.find(o => o.id === toggleId);
+        if (!off) return;
+        const actionTxt = off.active ? "desativar" : "reativar";
+        if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
+        try {
+          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active });
+          toast(`Acesso ${off.active ? "desativado" : "reativado"}.`);
+          await refreshAllData();
+        } catch (err) { toast(err.message); }
+      }
+    };
+
+    $("officerForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const id = $("ofId").value;
+      const payload = {
+        id: id || undefined,
+        name: $("ofName").value.trim(),
+        re: $("ofRe").value.trim(),
+        email: $("ofEmail").value.trim(),
+        team: $("ofTeam").value,
+        role: $("ofRole").value,
+        password: id ? undefined : $("ofPass").value
+      };
+      try {
+        await apiCall("saveOfficer", payload);
+        $("officerModal").classList.add("hidden");
+        toast(id ? "Cadastro atualizado." : "Policial cadastrado!");
+        await refreshAllData();
+      } catch (err) { toast(err.message); }
+    };
+
+    $("resetAdminForm").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await apiCall("adminResetPassword", {
+          id: $("raUserId").value,
+          newPassword: $("raNewPass").value
+        });
+        $("resetAdminModal").classList.add("hidden");
+        toast("Senha temporária atualizada.");
+        await refreshAllData();
+      } catch (err) { toast(err.message); }
+    };
+
+    $("changePassForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const np = $("cpNew").value;
+      if (np !== $("cpConfirm").value) {
+        toast("As novas senhas não conferem.");
+        return;
+      }
+      try {
+        await apiCall("changePassword", {
+          currentPassword: $("cpCurrent").value,
+          newPassword: np
+        });
+        state.user.mustChangePassword = false;
+        saveSession(state.token, state.user);
+        $("changePassModal").classList.add("hidden");
+        toast("Senha atualizada com sucesso.");
+      } catch (err) { toast(err.message); }
+    };
+
+    // Planilhas e Configuração
+    $("btnOpenConfigModal").onclick = () => {
+      $("cfgWebappUrl").value = getWebappUrl();
+      $("configUrlModal").classList.remove("hidden");
+    };
+
+    $("configUrlForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const url = $("cfgWebappUrl").value.trim();
+      localStorage.setItem(LS_WEBAPP, url);
+      try {
+        const res = await apiCall("health", {}, { skipAuth: true });
+        $("configUrlModal").classList.add("hidden");
+        toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
+      } catch (err) {
+        toast("Salvo, mas o teste falhou: " + err.message);
+      }
+    };
+
+    $("sheetConfigForm").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await apiCall("saveMonthConfig", {
+          month: state.month,
+          folderId: $("cfgFolderId").value.trim(),
+          templateId: $("cfgTemplateId").value.trim()
+        });
+        toast("Configuração da pasta e modelo salva.");
+        await refreshAllData();
+      } catch (err) { toast(err.message); }
+    };
+
+    $("dailySheetsBody").onclick = async (e) => {
+      const date = e.target.closest("[data-sync-day]")?.dataset.syncDay;
+      if (!date) return;
+      try {
+        const res = await apiCall("syncDayToSheet", { date });
+        toast(`Dia ${formatDateBr(date)} sincronizado (${res.synced || 0} lançamento(s)).`);
+        await refreshAllData();
+      } catch (err) { toast(err.message); }
+    };
+  }
+
+  // ===== INICIALIZAÇÃO =====
+  window.addEventListener("DOMContentLoaded", async () => {
+    bindEvents();
+    if (!getWebappUrl()) {
+      setConnStatus("warn", "Web App não configurado");
+    }
+    if (loadSession()) {
+      try {
+        const me = await apiCall("me");
+        if (me && me.user) {
+          saveSession(state.token, me.user);
+          await enterApp();
+          return;
+        }
+      } catch (e) {
+        clearSession();
+      }
+    }
+    showAuthScreen();
+  });
+})();
