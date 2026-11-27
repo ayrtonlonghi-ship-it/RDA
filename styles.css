@@ -299,17 +299,20 @@ textarea {
 }
 
 .user-pill {
+  background: transparent;
+  border: 1px solid transparent;
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 10px;
-  transition: background 0.15s;
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .user-pill:hover {
   background: var(--bg-card-dark);
+  border-color: var(--border-dark);
 }
 
 .user-avatar {
@@ -369,6 +372,13 @@ textarea {
   display: flex;
   flex: 1;
   min-height: calc(100vh - var(--topbar-h));
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: var(--topbar-h) 0 0 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 45;
 }
 
 .sidebar {
@@ -676,7 +686,8 @@ textarea {
   box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28);
 }
 
-.input[readonly] {
+.input[readonly],
+.select:disabled {
   background: #f1f5f9;
   color: #475569;
   cursor: default;
@@ -1210,6 +1221,7 @@ textarea {
 .metric-item.locked {
   background: #f8fafc;
   color: var(--text-muted);
+  opacity: 0.85;
 }
 
 .metric-item-label {
