@@ -2,7 +2,7 @@
 // Após implantar o Google Apps Script (apps-script/Code.gs) como Web App,
 // cole a URL terminada em /exec abaixo e faça o commit no GitHub.
 window.RDA_CONFIG = {
-  WEBAPP_URL: "",
+  WEBAPP_URL: "https://script.google.com/macros/s/AKfycbzyESMQqlY4h6gfJT8Gr6DxtVK6nM1UmRFZP98rPJgBjOVXW9ckl68MIJwGl5kfQQaQiQ/exec",
   COMPANY_NAME: "2ª CIA",
   BATTALION_NAME: "1º BPTRAN",
   UNIT_TITLE: "RDA - 2ª CIA",
