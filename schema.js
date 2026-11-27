@@ -45,7 +45,7 @@ window.RDA_SCHEMA = (() => {
     "Manifestações": "#eab308",
     "OS - Ordens de Serviço": "#d98982",
     "DELEGADA": "#4b5563",
-    "OPERAÇÃO DIVERSAS": "#1e3a8a"
+    "OPERAÇÃO DIVERSA": "#1e3a8a"
   };
 
   // Campos de soma automática (não preenchidos manualmente)
@@ -56,6 +56,18 @@ window.RDA_SCHEMA = (() => {
     r55: ["r51", "r52", "r53", "r54"],
     r87: ["r82", "r84", "r86"]
   };
+
+  // Indicadores permitidos quando equipe DEJEM ou DELEGADA lança na atividade RDA (roteamento duplo)
+  const DEJEM_DELEGADA_RDA_ALLOWED = new Set([
+    "r9", "r15", "r16",
+    "r30", "r31", "r32", "r33", "r34", "r35",
+    "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
+    "r48", "r49", "r51", "r52", "r54",
+    "r61", "r62", "r63", "r64", "r65",
+    "r89", "r90", "r91",
+    "r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104",
+    "r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"
+  ]);
 
   // Indicadores base (espelham MAPA_RDA da planilha diária da 2ª Cia)
   const M = {
@@ -169,13 +181,12 @@ window.RDA_SCHEMA = (() => {
     const auts = includeAiippp
       ? ["r48", "r49", "r51", "r52", "r53", "r54", "r55"]
       : ["r48", "r49", "r51", "r52", "r54", "r55"];
-    const sections = [
+    return [
       { title: "Abordagem e Condutores", fields: pick([...prod, ...auts]) },
       { title: "Etilômetro e Alcoolemia", fields: pick(["r62", "r63", "r64", "r65", ...(extraIds || [])]) },
       { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
       { title: "Remoção de Veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) }
     ];
-    return sections;
   };
 
   const ATIVIDADES = {
@@ -294,9 +305,9 @@ window.RDA_SCHEMA = (() => {
       requiresShift3: true,
       sections: STD_OP_SECTIONS(false, false)
     },
-    "OPERAÇÃO DIVERSAS": {
-      name: "OPERAÇÃO DIVERSAS",
-      color: ATIVIDADE_CORES["OPERAÇÃO DIVERSAS"],
+    "OPERAÇÃO DIVERSA": {
+      name: "OPERAÇÃO DIVERSA",
+      color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"],
       isOperation: true,
       sections: STD_OP_SECTIONS(false, false)
     }
@@ -307,6 +318,7 @@ window.RDA_SCHEMA = (() => {
     TURNOS,
     ATIVIDADE_CORES,
     TOTAIS,
+    DEJEM_DELEGADA_RDA_ALLOWED,
     METRICS: M,
     ATIVIDADES,
     ACTIVITY_ORDER: Object.keys(ATIVIDADES)
