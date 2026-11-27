@@ -45,7 +45,7 @@ window.RDA_SCHEMA = (() => {
     "Manifestações": "#eab308",
     "OS - Ordens de Serviço": "#d98982",
     "DELEGADA": "#4b5563",
-    "OPERAÇÃO DIVERSA": "#1e3a8a"
+    "OPERAÇÃO DIVERSAS": "#1e3a8a"
   };
 
   // Campos de soma automática (não preenchidos manualmente)
@@ -57,31 +57,19 @@ window.RDA_SCHEMA = (() => {
     r87: ["r82", "r84", "r86"]
   };
 
-  // Indicadores permitidos quando equipe DEJEM ou DELEGADA lança na atividade RDA (roteamento duplo)
-  const DEJEM_DELEGADA_RDA_ALLOWED = new Set([
-    "r9", "r15", "r16",
-    "r30", "r31", "r32", "r33", "r34", "r35",
-    "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
-    "r48", "r49", "r51", "r52", "r54",
-    "r61", "r62", "r63", "r64", "r65",
-    "r89", "r90", "r91",
-    "r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104",
-    "r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"
-  ]);
-
   // Indicadores base (espelham MAPA_RDA da planilha diária da 2ª Cia)
   const M = {
     op_quantidade: { id: "op_quantidade", label: "Quantidade de Operação", type: "number" },
     op_presos_alcoolemia: { id: "op_presos_alcoolemia", label: "Quantidade de pessoas presas em flagrante (Alcoolemia)", type: "number" },
     r7: { id: "r7", label: "Bloqueio", sheetLabel: "Total de Bloqueios", type: "number", lockedInRda: true },
-    r8: { id: "r8", label: "Quantidade de ocorrências atendidas", type: "number", requiredInRda: true },
-    r9: { id: "r9", label: "Quantidade de pontos de estacionamentos (Visibilidade)", type: "number", requiredInRda: true },
+    r8: { id: "r8", label: "Quantidade de ocorrências atendidas", type: "number" },
+    r9: { id: "r9", label: "Quantidade de pontos de estacionamentos (Visibilidade)", type: "number" },
     r10: { id: "r10", label: "APOIO AO CPC", type: "number" },
     r11: { id: "r11", label: "APOIO AO CPM", type: "number" },
     r12: { id: "r12", label: "APOIO AO CPI", type: "number" },
     r13: { id: "r13", label: "APOIO AO CPRv", type: "number" },
-    r15: { id: "r15", label: "Efetivo Empregado (incluindo todos eventos da Cia.)", type: "number", requiredInRda: true },
-    r16: { id: "r16", label: "Viaturas (04 Rodas) Empregadas (inclusive Guinchos e BCM)", type: "number", requiredInRda: true },
+    r15: { id: "r15", label: "Efetivo Empregado (incluindo todos eventos da Cia.)", type: "number" },
+    r16: { id: "r16", label: "Viaturas (04 Rodas) Empregadas (inclusive Guinchos e BCM)", type: "number" },
     r17: { id: "r17", label: "Viaturas (02 Rodas) Empregadas", type: "number" },
     r19: { id: "r19", label: "Atendimentos sociais (Parto, mau súbito, condução P.S)", type: "number" },
     r20: { id: "r20", label: "Total de Sinistro Sem Vítima (L09)", type: "number" },
@@ -111,10 +99,10 @@ window.RDA_SCHEMA = (() => {
     r46: { id: "r46", label: "Total de veículos fiscalizados", type: "number", autoTotal: true },
     r48: { id: "r48", label: "Condutores Fiscalizados", type: "number" },
     r49: { id: "r49", label: "Condutores Autuados", type: "number" },
-    r51: { id: "r51", label: "Auto de Infração Confeccionado DETRAN (ESTADO)", type: "number", requiredInRda: true },
-    r52: { id: "r52", label: "Auto de Infração DSV Confeccionados (MUNICÍPIO)", type: "number", requiredInRda: true },
-    r53: { id: "r53", label: "Auto de Infração e Imposição de Penalidade - Produtos Perigosos (AIIPPP)", type: "number", requiredInRda: true },
-    r54: { id: "r54", label: "Outras Autuações", type: "number", requiredInRda: true },
+    r51: { id: "r51", label: "Auto de Infração Confeccionado DETRAN (ESTADO)", type: "number" },
+    r52: { id: "r52", label: "Auto de Infração DSV Confeccionados (MUNICÍPIO)", type: "number" },
+    r53: { id: "r53", label: "Auto de Infração e Imposição de Penalidade - Produtos Perigosos (AIIPPP)", type: "number" },
+    r54: { id: "r54", label: "Outras Autuações", type: "number" },
     r55: { id: "r55", label: "Total de Autos de Infração confeccionados", type: "number", autoTotal: true },
     r57: { id: "r57", label: "Teste de qualidade do ARLA 32 (análise da ureia)", type: "number" },
     r58: { id: "r58", label: "Adulteração do ARLA 32 - infração de trânsito", type: "number" },
@@ -181,12 +169,13 @@ window.RDA_SCHEMA = (() => {
     const auts = includeAiippp
       ? ["r48", "r49", "r51", "r52", "r53", "r54", "r55"]
       : ["r48", "r49", "r51", "r52", "r54", "r55"];
-    return [
+    const sections = [
       { title: "Abordagem e Condutores", fields: pick([...prod, ...auts]) },
       { title: "Etilômetro e Alcoolemia", fields: pick(["r62", "r63", "r64", "r65", ...(extraIds || [])]) },
       { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
       { title: "Remoção de Veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) }
     ];
+    return sections;
   };
 
   const ATIVIDADES = {
@@ -305,9 +294,9 @@ window.RDA_SCHEMA = (() => {
       requiresShift3: true,
       sections: STD_OP_SECTIONS(false, false)
     },
-    "OPERAÇÃO DIVERSA": {
-      name: "OPERAÇÃO DIVERSA",
-      color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"],
+    "OPERAÇÃO DIVERSAS": {
+      name: "OPERAÇÃO DIVERSAS",
+      color: ATIVIDADE_CORES["OPERAÇÃO DIVERSAS"],
       isOperation: true,
       sections: STD_OP_SECTIONS(false, false)
     }
@@ -318,7 +307,6 @@ window.RDA_SCHEMA = (() => {
     TURNOS,
     ATIVIDADE_CORES,
     TOTAIS,
-    DEJEM_DELEGADA_RDA_ALLOWED,
     METRICS: M,
     ATIVIDADES,
     ACTIVITY_ORDER: Object.keys(ATIVIDADES)
