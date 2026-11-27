@@ -72,9 +72,8 @@
     });
   }
 
-  function formatNum(n) {
-    const val = Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000;
-    return val.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  function formatInt(n) {
+    return Number(n || 0).toLocaleString("pt-BR");
   }
 
   function esc(str) {
@@ -94,29 +93,13 @@
       .trim();
   }
 
-  function normalizeOperationName(op) {
-    if (op === "OPERAÇÃO DIVERSAS") return "OPERAÇÃO DIVERSA";
-    return op || "RDA";
-  }
-
-  function generateUuidV4() {
-    if (window.crypto && typeof window.crypto.randomUUID === "function") {
-      return window.crypto.randomUUID();
-    }
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === "x" ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
-  }
-
   let toastTimer = null;
   function toast(msg) {
     const el = $("toast");
     el.textContent = msg;
     el.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 3400);
   }
 
   function getWebappUrl() {
@@ -131,18 +114,9 @@
     label.textContent = text;
   }
 
-  function toggleSidebar(open) {
-    const sb = $("sidebar");
-    const bd = $("sidebarBackdrop");
-    if (!sb) return;
-    const isOpen = typeof open === "boolean" ? open : !sb.classList.contains("open");
-    sb.classList.toggle("open", isOpen);
-    if (bd) bd.classList.toggle("hidden", !isOpen);
-  }
-
   // ===== CHAMADA À API APPS SCRIPT (CORS-SAFE TEXT/PLAIN POST) =====
   async function apiCall(action, payload = {}, opts = {}) {
-    const url = (opts.overrideUrl || getWebappUrl() || "").trim();
+    const url = getWebappUrl();
     if (!url) {
       throw new Error("URL do Web App não configurada. Clique em 'Configurar conexão' ou preencha config.js.");
     }
@@ -157,7 +131,6 @@
     try {
       res = await fetch(url, {
         method: "POST",
-        redirect: "follow",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body
       });
@@ -170,7 +143,6 @@
     try {
       data = await res.json();
     } catch (err) {
-      setConnStatus("err", "Erro no servidor");
       throw new Error("Resposta inválida do servidor Apps Script. Confirme se a implantação está publicada como 'Qualquer pessoa'.");
     }
 
@@ -289,10 +261,7 @@
         promises.push(apiCall("listOfficers"));
       }
       const [launchRes, sheetRes, offRes] = await Promise.all(promises);
-      state.launches = (launchRes.launches || []).map(item => ({
-        ...item,
-        operation: normalizeOperationName(item.operation)
-      }));
+      state.launches = launchRes.launches || [];
       state.dailySheets = sheetRes.days || [];
       if (sheetRes.config) state.monthConfig = sheetRes.config;
       if (offRes && offRes.officers) state.officers = offRes.officers;
@@ -316,7 +285,7 @@
     document.querySelectorAll(".nav-item").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
-    toggleSidebar(false);
+    $("sidebar").classList.remove("open");
     renderCurrentView();
   }
 
@@ -335,10 +304,6 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
-  function roundSum(a, b) {
-    return Math.round(((a + b) + Number.EPSILON) * 1000) / 1000;
-  }
-
   function computeLaunchKpis(item) {
     const v = item.values || {};
     const autuacoes = num(v.r51) + num(v.r52) + num(v.r53) + num(v.r54);
@@ -352,11 +317,10 @@
 
   function filterLaunches({ team, activity, date, search, includeDeleted }) {
     const q = norm(search);
-    const normAct = activity && activity !== "ALL" ? normalizeOperationName(activity) : activity;
     return state.launches.filter(item => {
       if (!includeDeleted && item.deleted) return false;
       if (team && team !== "ALL" && item.team !== team) return false;
-      if (normAct && normAct !== "ALL" && normalizeOperationName(item.operation) !== normAct) return false;
+      if (activity && activity !== "ALL" && item.operation !== activity) return false;
       if (date && item.date !== date) return false;
       if (q) {
         const hay = norm(`${item.responsavelNome} ${item.responsavelRe} ${item.team} ${item.operation} ${item.location} ${item.area} ${item.notes}`);
@@ -385,6 +349,7 @@
       sel.value = prev;
     });
 
+    // Selects do formulário de lançamento e cadastro
     $("fTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
     $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
       SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
@@ -436,15 +401,15 @@
       }
     });
 
-    $("kpiAutuacoes").textContent = formatNum(totalAut);
-    $("kpiVeicFisc").textContent = formatNum(totalFisc);
-    $("kpiOcorrencias").textContent = formatNum(totalOcor);
-    $("kpiVeicRem").textContent = formatNum(totalRem);
+    $("kpiAutuacoes").textContent = formatInt(totalAut);
+    $("kpiVeicFisc").textContent = formatInt(totalFisc);
+    $("kpiOcorrencias").textContent = formatInt(totalOcor);
+    $("kpiVeicRem").textContent = formatInt(totalRem);
 
-    $("statLancamentos").textContent = formatNum(filtered.length);
+    $("statLancamentos").textContent = formatInt(filtered.length);
     $("statDias").textContent = `${daysActive.size} / ${daysCount}`;
-    $("statEfetivo").textContent = formatNum(totalEf);
-    $("statViaturas").textContent = formatNum(totalVtr);
+    $("statEfetivo").textContent = formatInt(totalEf);
+    $("statViaturas").textContent = formatInt(totalVtr);
     $("chartDaysPill").textContent = `${daysCount} dias`;
 
     renderDailyChart(byDay, daysCount);
@@ -458,7 +423,7 @@
 
     let html = `
       <div class="chart-yaxis">
-        <span>${formatNum(maxVal)}</span>
+        <span>${formatInt(maxVal)}</span>
         <span>0</span>
       </div>
     `;
@@ -469,7 +434,7 @@
       const showLabel = axisLabels.includes(day) ? String(day).padStart(2, "0") : "";
       html += `
         <div class="chart-bar-col">
-          <div class="chart-tooltip">Dia ${String(day).padStart(2, "0")}: ${formatNum(val)} autuações</div>
+          <div class="chart-tooltip">Dia ${String(day).padStart(2, "0")}: ${formatInt(val)} autuações</div>
           <div class="chart-bar ${val === 0 ? "zero" : ""}" style="height:${val === 0 ? 2 : pct}%;"></div>
           ${showLabel ? `<span class="chart-xlabel">${showLabel}</span>` : ""}
         </div>
@@ -487,8 +452,7 @@
 
     tbody.innerHTML = list.map(item => {
       const k = computeLaunchKpis(item);
-      const opLabel = normalizeOperationName(item.operation);
-      const metaSub = `${opLabel} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
+      const metaSub = `${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
       const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
       return `
         <tr>
@@ -501,7 +465,7 @@
             <div class="cell-main">${esc(item.responsavelNome)}</div>
             <div class="cell-sub">${esc(respSub)}</div>
           </td>
-          <td><strong>${formatNum(k.autuacoes)}</strong></td>
+          <td><strong>${formatInt(k.autuacoes)}</strong></td>
           <td>${driveBadgeHtml(item)}</td>
           <td style="text-align:right;">
             <button class="link-action" type="button" data-detail-id="${esc(item.id)}">Ver detalhes</button>
@@ -529,17 +493,16 @@
     });
 
     filtered.forEach(item => {
-      const normOp = normalizeOperationName(item.operation);
-      const op = SCHEMA.ATIVIDADES[normOp] ? normOp : "OPERAÇÃO DIVERSA";
+      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSAS";
       const g = grouped[op];
       const k = computeLaunchKpis(item);
       g.count += 1;
-      g.autuacoes = roundSum(g.autuacoes, k.autuacoes);
-      g.veicFisc = roundSum(g.veicFisc, k.veicFisc);
-      g.ocorrencias = roundSum(g.ocorrencias, k.ocorrencias);
-      g.veicRem = roundSum(g.veicRem, k.veicRem);
+      g.autuacoes += k.autuacoes;
+      g.veicFisc += k.veicFisc;
+      g.ocorrencias += k.ocorrencias;
+      g.veicRem += k.veicRem;
       Object.entries(item.values || {}).forEach(([mid, val]) => {
-        g.values[mid] = roundSum(g.values[mid] || 0, num(val));
+        g.values[mid] = (g.values[mid] || 0) + num(val);
       });
     });
 
@@ -552,11 +515,11 @@
             <span class="act-dot" style="background:${color};"></span>
             <strong>${esc(op)}</strong>
           </td>
-          <td>${formatNum(g.count)}</td>
-          <td>${formatNum(g.autuacoes)}</td>
-          <td>${formatNum(g.veicFisc)}</td>
-          <td>${formatNum(g.ocorrencias)}</td>
-          <td>${formatNum(g.veicRem)}</td>
+          <td>${formatInt(g.count)}</td>
+          <td>${formatInt(g.autuacoes)}</td>
+          <td>${formatInt(g.veicFisc)}</td>
+          <td>${formatInt(g.ocorrencias)}</td>
+          <td>${formatInt(g.veicRem)}</td>
         </tr>
       `;
     }).join("");
@@ -572,10 +535,10 @@
         bodyHtml = `<div class="activity-acc-body">` + cfg.sections.map(sec => {
           const rows = sec.fields.map(f => {
             const val = f.autoTotal
-              ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => roundSum(s, num(g.values[pid])), 0)
+              ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(g.values[pid]), 0)
               : num(g.values[f.id]);
             const label = f.sheetLabel || f.label;
-            return `<div class="ind-row"><span>${esc(label)}</span><strong>${formatNum(val)}</strong></div>`;
+            return `<div class="ind-row"><span>${esc(label)}</span><strong>${formatInt(val)}</strong></div>`;
           }).join("");
           return `<div class="ind-section-title">${esc(sec.title)}</div>${rows}`;
         }).join("") + `</div>`;
@@ -588,7 +551,7 @@
               <span class="act-dot" style="background:${color};margin-right:0;"></span>
               <span>${esc(op)}</span>
             </div>
-            <div class="activity-acc-meta">${formatNum(g.count)} ${g.count === 1 ? "lançamento" : "lançamentos"}</div>
+            <div class="activity-acc-meta">${formatInt(g.count)} ${g.count === 1 ? "lançamento" : "lançamentos"}</div>
           </button>
           ${bodyHtml}
         </div>
@@ -597,7 +560,16 @@
   }
 
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
-  function resetFormFieldsToDefault() {
+  function startNewLaunch() {
+    state.editingLaunch = null;
+    state.formValues = {};
+    state.formBos = [];
+    $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
+    $("nlTitle").textContent = "Novo lançamento";
+    $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
+    $("btnCancelEdit").classList.add("hidden");
+    $("fOperation").disabled = false;
+
     $("fDate").value = todayIso();
     $("fTeam").value = (state.user && SCHEMA.EQUIPES.includes(state.user.team)) ? state.user.team : "ADM";
     $("fOperation").value = "RDA";
@@ -609,40 +581,25 @@
     $("fOsNumber").value = "";
     $("fNotes").value = "";
     $("metricSearch").value = "";
-    state.collapsedSections.clear();
-  }
 
-  function startNewLaunch() {
-    state.editingLaunch = null;
-    state.formValues = {};
-    state.formBos = [];
-    $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
-    $("nlTitle").textContent = "Novo lançamento";
-    $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
-    $("btnCancelEdit").classList.add("hidden");
-    $("fOperation").disabled = false;
-
-    resetFormFieldsToDefault();
     loadDraftForCurrentOp();
     setView("novo-lancamento");
   }
 
   function startEditLaunch(launch) {
-    const normOp = normalizeOperationName(launch.operation);
-    state.editingLaunch = { ...launch, operation: normOp };
+    state.editingLaunch = launch;
     state.formValues = { ...(launch.values || {}) };
     state.formBos = (launch.bo || []).map(b => ({ ...b }));
-    state.collapsedSections.clear();
 
     $("nlEyebrow").textContent = "RETIFICAÇÃO DE ENVIO";
     $("nlTitle").textContent = `Editar lançamento · ${formatDateBr(launch.date)}`;
-    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} (${launch.team} · ${normOp}).`;
+    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} (${launch.team} · ${launch.operation}).`;
     $("btnCancelEdit").classList.remove("hidden");
 
     $("fDate").value = launch.date || todayIso();
     $("fTeam").value = launch.team || "ADM";
-    $("fOperation").value = SCHEMA.ATIVIDADES[normOp] ? normOp : "RDA";
-    $("fOperation").disabled = true;
+    $("fOperation").value = launch.operation || "RDA";
+    $("fOperation").disabled = true; // preserva chave única no Sheets diário
     $("fShift").value = launch.shift || "";
     $("fStartTime").value = launch.startTime || "";
     $("fEndTime").value = launch.endTime || "";
@@ -657,7 +614,7 @@
 
   function draftStorageKey(op) {
     const re = state.user ? state.user.re : "anon";
-    return `${LS_DRAFT_PREFIX}${re}_${normalizeOperationName(op)}`;
+    return `${LS_DRAFT_PREFIX}${re}_${op}`;
   }
 
   function saveDraft() {
@@ -688,7 +645,7 @@
       if (!raw) return;
       const d = JSON.parse(raw);
       if (d.date) $("fDate").value = d.date;
-      if (d.team && SCHEMA.EQUIPES.includes(d.team)) $("fTeam").value = d.team;
+      if (d.team) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
       if (d.endTime) $("fEndTime").value = d.endTime;
@@ -706,34 +663,20 @@
     try { localStorage.removeItem(draftStorageKey(op)); } catch (e) {}
   }
 
-  function getDejemDelegadaPeriod(team) {
-    if (!/^DEJEM\b/i.test(team) && !/^DELEGADA\b/i.test(team)) return null;
-    if (/noturn/i.test(team)) return "Noturno";
-    if (/vespert/i.test(team)) return "Vespertino";
-    if (/matut/i.test(team)) return "Matutino";
-    return null;
-  }
-
-  function isDejemOrDelegadaRdaMode() {
-    const op = $("fOperation").value;
-    const team = $("fTeam").value;
-    return op === "RDA" && Boolean(getDejemDelegadaPeriod(team));
-  }
-
   function applyTeamShiftRules() {
     const team = $("fTeam").value;
     const op = $("fOperation").value;
-    const period = getDejemDelegadaPeriod(team);
-    const shiftSel = $("fShift");
+    const isDejemTeam = /^DEJEM\b/i.test(team);
+    const isDelegadaTeam = /^DELEGADA\b/i.test(team);
 
-    if (period) {
-      shiftSel.value = period;
-      shiftSel.disabled = true;
-    } else {
-      shiftSel.disabled = false;
+    // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
+    if (isDejemTeam || isDelegadaTeam) {
+      if (/noturn/i.test(team)) $("fShift").value = "Noturno";
+      else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
+      else if (/matut/i.test(team)) $("fShift").value = "Matutino";
     }
 
-    const showRouting = op === "RDA" && Boolean(period);
+    const showRouting = op === "RDA" && (isDejemTeam || isDelegadaTeam);
     $("routingHint").classList.toggle("hidden", !showRouting);
 
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
@@ -744,7 +687,7 @@
 
   function recalcFormTotals() {
     Object.entries(SCHEMA.TOTAIS).forEach(([totalId, partIds]) => {
-      const sum = partIds.reduce((acc, pid) => roundSum(acc, num(state.formValues[pid])), 0);
+      const sum = partIds.reduce((acc, pid) => acc + num(state.formValues[pid]), 0);
       state.formValues[totalId] = sum;
       const inp = document.querySelector(`[data-metric-id="${totalId}"]`);
       if (inp) inp.value = sum > 0 ? String(sum) : "0";
@@ -763,54 +706,26 @@
     renderBoRows();
   }
 
-  function isFieldLocked(f, op, dualRouting) {
-    if (f.autoTotal) return true;
-    if (op === "RDA" && f.lockedInRda) return true;
-    if (dualRouting && !SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED.has(f.id)) return true;
-    return false;
-  }
-
-  function isFieldRequired(f, op, dualRouting) {
-    if (op !== "RDA" || !f.requiredInRda) return false;
-    if (dualRouting && !SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED.has(f.id)) return false;
-    return true;
-  }
-
   function renderMetricSections() {
     const op = $("fOperation").value || "RDA";
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const q = norm($("metricSearch").value);
-    const dualRouting = isDejemOrDelegadaRdaMode();
-
-    // Limpa valores eventualmente preenchidos em campos bloqueados no roteamento DEJEM/DELEGADA
-    if (dualRouting) {
-      cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (!f.autoTotal && !SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED.has(f.id)) {
-          delete state.formValues[f.id];
-        }
-      }));
-    }
 
     recalcFormTotals();
 
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Preencha apenas os indicadores com resultado neste serviço; campos vazios são considerados zero e não aparecem no resumo do WhatsApp. Totais são calculados automaticamente.`;
 
     let totalFilled = 0;
-    const html = cfg.sections.map(sec => {
+    const html = cfg.sections.map((sec, idx) => {
       const secKey = `${op}::${sec.title}`;
       const matchingFields = sec.fields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
       if (q && !matchingFields.length) return "";
 
       let secFilled = 0;
-      let secEditable = 0;
       sec.fields.forEach(f => {
-        const locked = isFieldLocked(f, op, dualRouting);
-        if (!locked) {
-          secEditable++;
-          if (state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") {
-            secFilled++;
-            totalFilled++;
-          }
+        if (!f.lockedInRda && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") {
+          secFilled++;
+          if (!f.autoTotal) totalFilled++;
         }
       });
 
@@ -819,15 +734,13 @@
         <div class="form-section-grid">
           ${matchingFields.map(f => {
             const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
-            const isLocked = isFieldLocked(f, op, dualRouting);
-            const reqStar = isFieldRequired(f, op, dualRouting) ? `<span class="req-star">*</span>` : "";
-            const subNote = f.autoTotal
-              ? `<div class="metric-item-sub">Calculado automaticamente</div>`
-              : f.lockedInRda
-                ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
-                : (dualRouting && !SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED.has(f.id))
-                  ? `<div class="metric-item-sub">Não aplicável no RDA de equipe DEJEM/DELEGADA</div>`
-                  : "";
+            const isLocked = !!f.lockedInRda || !!f.autoTotal;
+            const reqStar = "";
+            const subNote = f.lockedInRda
+              ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
+              : f.autoTotal
+                ? `<div class="metric-item-sub">Calculado automaticamente</div>`
+                : "";
             return `
               <div class="metric-item ${isLocked ? "locked" : ""}">
                 <div>
@@ -841,8 +754,8 @@
                   min="0"
                   step="${f.step || "1"}"
                   ${isLocked ? "readonly tabindex='-1'" : ""}
-                  placeholder="${isLocked && !f.autoTotal ? "—" : "0"}"
-                  value="${isLocked && !f.autoTotal ? "" : esc(val)}"
+                  placeholder="${f.lockedInRda ? "—" : "0"}"
+                  value="${f.lockedInRda ? "" : esc(val)}"
                 />
               </div>
             `;
@@ -854,7 +767,7 @@
         <div class="form-section-box">
           <button class="form-section-head" type="button" data-toggle-sec="${esc(secKey)}">
             <span>${isCollapsed ? "▸" : "▾"} ${esc(sec.title)}</span>
-            <span class="pill-badge">${secFilled} / ${secEditable}</span>
+            <span class="pill-badge">${secFilled} / ${sec.fields.length}</span>
           </button>
           ${bodyHtml}
         </div>
@@ -902,17 +815,16 @@
 
   function collectCleanValues(op) {
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const dualRouting = isDejemOrDelegadaRdaMode();
     const allowed = new Set();
     cfg.sections.forEach(s => s.fields.forEach(f => {
-      if (!isFieldLocked(f, op, dualRouting)) allowed.add(f.id);
+      if (!f.lockedInRda && !f.autoTotal) allowed.add(f.id);
     }));
     const clean = {};
     allowed.forEach(id => {
       const raw = state.formValues[id];
       if (raw !== undefined && raw !== "") {
         const n = Number(raw);
-        if (Number.isFinite(n) && n >= 0) clean[id] = n;
+        if (Number.isFinite(n) && n > 0) clean[id] = n;
       }
     });
     return clean;
@@ -923,7 +835,6 @@
     const team = $("fTeam").value;
     const shift = $("fShift").value;
     const op = $("fOperation").value;
-    const dualRouting = isDejemOrDelegadaRdaMode();
 
     if (!date) return "Informe a data de início do serviço.";
     if (!isAdmin() && date > todayIso()) {
@@ -932,48 +843,16 @@
     if (!team) return "Selecione a equipe / pelotão.";
     if (!shift) return "Selecione o turno do serviço.";
 
-    const expectedPeriod = getDejemDelegadaPeriod(team);
-    if (expectedPeriod && shift !== expectedPeriod) {
-      return `Para a equipe ${team}, o turno deve ser ${expectedPeriod}.`;
-    }
-
     const cfg = SCHEMA.ATIVIDADES[op];
     if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
       return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
-    }
-
-    // Valida valores negativos ou inválidos
-    for (const s of (cfg?.sections || [])) {
-      for (const f of s.fields) {
-        if (isFieldLocked(f, op, dualRouting)) continue;
-        const raw = state.formValues[f.id];
-        if (raw !== undefined && raw !== "") {
-          const n = Number(raw);
-          if (!Number.isFinite(n) || n < 0 || n > 1000000) {
-            return `Valor inválido no campo "${f.label}". Informe um número maior ou igual a zero.`;
-          }
-        }
-      }
-    }
-
-    if (op === "RDA") {
-      const missing = [];
-      cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (isFieldRequired(f, op, dualRouting)) {
-          const val = state.formValues[f.id];
-          if (val === undefined || val === "") missing.push(f.label);
-        }
-      }));
-      if (missing.length) {
-        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
-      }
     }
 
     return null;
   }
 
   function buildWhatsappText(item) {
-    const op = normalizeOperationName(item.operation);
+    const op = item.operation;
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
     const lines = [
@@ -993,9 +872,9 @@
       const secLines = [];
       sec.fields.forEach(f => {
         const v = f.autoTotal
-          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => roundSum(s, num(vals[pid])), 0)
+          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
           : num(vals[f.id]);
-        if (v > 0) secLines.push(`${f.sheetLabel || f.label}: ${formatNum(v)}`);
+        if (v > 0) secLines.push(`${f.sheetLabel || f.label}: ${v}`);
       });
       if (secLines.length) {
         lines.push("", sec.title.toUpperCase(), ...secLines);
@@ -1051,11 +930,10 @@
     const item = state.launches.find(x => x.id === launchId);
     if (!item) return;
 
-    const normOp = normalizeOperationName(item.operation);
-    const cfg = SCHEMA.ATIVIDADES[normOp] || SCHEMA.ATIVIDADES["RDA"];
+    const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
 
-    $("detailTitle").textContent = `${normOp} · ${formatDateBr(item.date)}`;
+    $("detailTitle").textContent = `${item.operation} · ${formatDateBr(item.date)}`;
     $("detailSub").textContent = `${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
 
     let body = `
@@ -1074,10 +952,10 @@
     const filledHtml = cfg.sections.map(sec => {
       const rows = sec.fields.map(f => {
         const v = f.autoTotal
-          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => roundSum(s, num(vals[pid])), 0)
+          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
           : num(vals[f.id]);
         if (!v) return "";
-        return `<div class="ind-row"><span>${esc(f.sheetLabel || f.label)}</span><strong>${formatNum(v)}</strong></div>`;
+        return `<div class="ind-row"><span>${esc(f.sheetLabel || f.label)}</span><strong>${formatInt(v)}</strong></div>`;
       }).filter(Boolean).join("");
       return rows ? `<div class="ind-section-title">${esc(sec.title)}</div>${rows}` : "";
     }).filter(Boolean).join("");
@@ -1104,7 +982,7 @@
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
       `<button class="btn btn-wa" type="button" id="mdlShareWa">WhatsApp</button>`
     ];
-    if (!item.deleted && item.driveStatus !== "CONCLUIDO" && item.driveStatus !== "SINCRONIZADO") {
+    if (!item.deleted && item.driveStatus !== "CONCLUIDO") {
       actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Re-sincronizar planilha</button>`);
     }
     if (canEdit) {
@@ -1247,7 +1125,7 @@
         <tr>
           <td><strong>${formatDateBr(d.date)}</strong></td>
           <td>${linkHtml}</td>
-          <td>${formatNum(d.totalCount)}</td>
+          <td>${formatInt(d.totalCount)}</td>
           <td>${badge}</td>
           <td>
             <button class="btn btn-secondary btn-sm" type="button" data-sync-day="${esc(d.date)}">Sincronizar dia</button>
@@ -1311,7 +1189,7 @@
       const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
       const rows = filtered.map(it => {
         const k = computeLaunchKpis(it);
-        return [it.date, it.team, it.shift, normalizeOperationName(it.operation), it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
+        return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
           .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
       });
       const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
@@ -1415,8 +1293,7 @@
     };
 
     // Header / Sidebar / Nav
-    $("mobileMenuBtn").onclick = () => toggleSidebar();
-    if ($("sidebarBackdrop")) $("sidebarBackdrop").onclick = () => toggleSidebar(false);
+    $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
     $("btnLogout").onclick = () => { clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
     $("btnSwitchUser").onclick = () => { clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
     $("userProfileBtn").onclick = () => openChangePasswordModal(false);
@@ -1499,7 +1376,7 @@
       renderLancamentos();
     };
 
-    // Ver detalhes e fechar modais (delegado)
+    // Ver detalhes (delegado para tabelas)
     document.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-detail-id]");
       if (btn) openDetailModal(btn.dataset.detailId);
@@ -1507,45 +1384,13 @@
       if (closeTarget) $(closeTarget.dataset.closeModal).classList.add("hidden");
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        ["officerModal", "resetAdminModal", "detailModal", "configUrlModal"].forEach(id => {
-          const el = $(id);
-          if (el && !el.classList.contains("hidden")) el.classList.add("hidden");
-        });
-        if ($("cpCloseBtn") && !$("cpCloseBtn").classList.contains("hidden")) {
-          $("changePassModal").classList.add("hidden");
-        }
-        toggleSidebar(false);
-      }
-    });
-
     // Formulário de lançamento
-    $("fTeam").onchange = () => {
-      renderLaunchFormView();
-      saveDraft();
-    };
+    $("fTeam").onchange = () => { applyTeamShiftRules(); saveDraft(); };
     $("fOperation").onchange = () => {
       if (!state.editingLaunch) {
-        const prevDate = $("fDate").value;
-        const prevTeam = $("fTeam").value;
-        const prevShift = $("fShift").value;
         state.formValues = {};
         state.formBos = [];
-        $("fStartTime").value = "";
-        $("fEndTime").value = "";
-        $("fLocation").value = "";
-        $("fArea").value = CFG.DEFAULT_AREA || "1º BPTran / 2ª Cia";
-        $("fOsNumber").value = "";
-        $("fNotes").value = "";
-        $("metricSearch").value = "";
-        state.collapsedSections.clear();
         loadDraftForCurrentOp();
-        if (!localStorage.getItem(draftStorageKey($("fOperation").value))) {
-          $("fDate").value = prevDate;
-          $("fTeam").value = prevTeam;
-          $("fShift").value = prevShift;
-        }
       }
       renderLaunchFormView();
     };
@@ -1564,10 +1409,9 @@
       recalcFormTotals();
       const op = $("fOperation").value;
       const cfg = SCHEMA.ATIVIDADES[op];
-      const dualRouting = isDejemOrDelegadaRdaMode();
       let filled = 0;
       cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (!isFieldLocked(f, op, dualRouting) && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
+        if (!f.lockedInRda && !f.autoTotal && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
       }));
       $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
       saveDraft();
@@ -1609,11 +1453,9 @@
 
     $("btnClearDraft").onclick = () => {
       if (!confirm("Limpar todos os valores preenchidos neste formulário?")) return;
-      const currentOp = $("fOperation").value;
       state.formValues = {};
       state.formBos = [];
-      resetFormFieldsToDefault();
-      $("fOperation").value = currentOp;
+      $("fNotes").value = "";
       clearDraftForCurrentOp();
       renderLaunchFormView();
       toast("Campos limpos.");
@@ -1655,26 +1497,18 @@
         return;
       }
 
-      const op = normalizeOperationName($("fOperation").value);
+      const op = $("fOperation").value;
       const team = $("fTeam").value;
-      const isDejemOrDelegadaRda = isDejemOrDelegadaRdaMode();
+      const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
 
       const btn = $("btnSubmitLaunch");
       btn.disabled = true;
       btn.textContent = "Enviando e sincronizando...";
 
       try {
-        const cleanBo = state.formBos
-          .filter(b => b.vehicle || b.ticket || b.nature || b.station)
-          .map(b => ({
-            vehicle: (b.vehicle || "").trim(),
-            ticket: (b.ticket || "").trim(),
-            nature: (b.nature || "").trim(),
-            station: (b.station || "").trim()
-          }));
-
+        const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
         const payload = {
-          id: state.editingLaunch ? state.editingLaunch.id : generateUuidV4(),
+          id: state.editingLaunch ? state.editingLaunch.id : undefined,
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
@@ -1803,32 +1637,16 @@
       $("configUrlModal").classList.remove("hidden");
     };
 
-    $("btnResetDefaultUrl").onclick = () => {
-      localStorage.removeItem(LS_WEBAPP);
-      $("cfgWebappUrl").value = (CFG.WEBAPP_URL || "").trim();
-      toast("URL padrão do config.js restaurada.");
-    };
-
     $("configUrlForm").onsubmit = async (e) => {
       e.preventDefault();
       const url = $("cfgWebappUrl").value.trim();
-      if (!url) {
-        toast("Informe a URL /exec do Web App.");
-        return;
-      }
-      const btn = $("btnSaveWebappUrl");
-      btn.disabled = true;
-      btn.textContent = "Testando...";
+      localStorage.setItem(LS_WEBAPP, url);
       try {
-        const res = await apiCall("health", {}, { skipAuth: true, overrideUrl: url });
-        localStorage.setItem(LS_WEBAPP, url);
+        const res = await apiCall("health", {}, { skipAuth: true });
         $("configUrlModal").classList.add("hidden");
         toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
       } catch (err) {
-        toast("Falha ao testar URL (não foi salva): " + err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Salvar e testar";
+        toast("Salvo, mas o teste falhou: " + err.message);
       }
     };
 
@@ -1858,9 +1676,6 @@
 
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
-    if (CFG.UNIT_TITLE && $("authUnitTitle")) $("authUnitTitle").textContent = CFG.UNIT_TITLE;
-    if (CFG.UNIT_SUBTITLE && $("authUnitSub")) $("authUnitSub").textContent = CFG.UNIT_SUBTITLE;
-
     bindEvents();
     if (!getWebappUrl()) {
       setConnStatus("warn", "Web App não configurado");
