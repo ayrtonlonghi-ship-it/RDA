@@ -140,7 +140,7 @@
       </div>
 
       <div class="topbar-right">
-        <button id="userProfileBtn" class="user-pill" type="button" title="Alterar minha senha">
+        <button id="userProfileBtn" class="user-pill" type="button" title="Alterar minha senha" style="background:transparent;border:none;">
           <div id="userAvatar" class="user-avatar">P</div>
           <div class="user-meta">
             <strong id="userDisplayName">Usuário</strong>
@@ -156,8 +156,6 @@
     </header>
 
     <div class="shell-body">
-      <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
-
       <!-- SIDEBAR -->
       <aside id="sidebar" class="sidebar">
         <div class="sidebar-brand">
@@ -463,7 +461,7 @@
               </div>
 
               <div id="routingHint" class="auth-alert info hidden" style="margin-top:12px;margin-bottom:0;">
-                Lançamento RDA para equipe DEJEM/DELEGADA: os indicadores de trânsito (abordados, autuações DETRAN/DSV/Outras, etilômetro, fiscalizações e remoções) serão gravados automaticamente na aba da operação e os dados de efetivo/visibilidade/ocorrências criminais na aba RDA.
+                Lançamento RDA para equipe DEJEM/DELEGADA: os indicadores de trânsito (abordados, autuações, etilômetro, fiscalizações e remoções) serão gravados automaticamente na aba da operação e os dados de efetivo/ocorrências na aba RDA.
               </div>
             </div>
 
@@ -485,7 +483,7 @@
               </div>
 
               <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
-                Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.
+                Preencha apenas os indicadores com resultado neste serviço; campos vazios são considerados zero e não aparecem no resumo do WhatsApp. Totais são calculados automaticamente.
               </p>
 
               <div id="metricSectionsWrap"></div>
@@ -822,12 +820,11 @@
       <form id="configUrlForm">
         <div class="field-group" style="margin-bottom:14px;">
           <label class="field-label" for="cfgWebappUrl">URL do Web App (Apps Script)</label>
-          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" required />
         </div>
         <div class="modal-actions">
-          <button id="btnResetDefaultUrl" class="btn btn-secondary" type="button">Restaurar padrão</button>
           <button class="btn btn-secondary" type="button" data-close-modal="configUrlModal">Cancelar</button>
-          <button id="btnSaveWebappUrl" class="btn btn-primary" type="submit">Salvar e testar</button>
+          <button class="btn btn-primary" type="submit">Salvar e testar</button>
         </div>
       </form>
     </div>
