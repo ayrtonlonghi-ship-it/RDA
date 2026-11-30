@@ -576,12 +576,16 @@
                 <div class="accent-bar"></div>
                 <div><h3 id="lcCountTitle">0 lançamentos encontrados</h3></div>
               </div>
-              <span class="pill-badge" id="lcMonthPill">—</span>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnDeleteSelectedLaunches" class="btn btn-danger hidden" type="button">Excluir selecionados (0)</button>
+                <span class="pill-badge" id="lcMonthPill">—</span>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
+                    <th style="width:36px;"><input id="lcSelectAll" type="checkbox" title="Selecionar todos" /></th>
                     <th>Data / atividade</th>
                     <th>Equipe</th>
                     <th>Responsável</th>
