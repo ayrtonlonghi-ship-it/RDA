@@ -76,7 +76,7 @@
 
       <!-- FORMULÁRIO CADASTRO DE NOVO USUÁRIO -->
       <form id="registerForm" class="hidden">
-        <p class="auth-subtitle">Cadastre-se com nome completo, RE com dígito e e-mail. Enviamos um código de verificação para o seu e-mail. Após o cadastro, o Administrador ativa o seu acesso.</p>
+        <p class="auth-subtitle">Preencha seus dados institucionais e crie sua senha. Após o cadastro, o Administrador ativa o seu acesso.</p>
         <div class="field-group" style="margin-bottom: 10px;">
           <label class="field-label" for="regName">Nome completo</label>
           <input id="regName" class="input" type="text" placeholder="Ex.: JOÃO DA SILVA" style="text-transform:uppercase;" required />
@@ -85,25 +85,19 @@
           <label class="field-label" for="regRe">Identificação funcional (RE) com dígito</label>
           <input id="regRe" class="input" type="text" placeholder="Ex.: 151117-3 ou 961082-A" required />
         </div>
-        <div class="field-group" style="margin-bottom: 12px;">
+        <div class="field-group" style="margin-bottom: 10px;">
           <label class="field-label" for="regEmail">E-mail institucional</label>
           <input id="regEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize seu e-mail institucional @policiamilitar.sp.gov.br" placeholder="nome@policiamilitar.sp.gov.br" required />
         </div>
-        <div id="registerStep2" class="hidden">
-          <div class="field-group" style="margin-bottom: 12px;">
-            <label class="field-label" for="regCode">Código enviado por e-mail</label>
-            <input id="regCode" class="input" type="text" placeholder="Ex.: 482910" />
-          </div>
-          <div class="field-group" style="margin-bottom: 10px;">
-            <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
-            <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" />
-          </div>
-          <div class="field-group" style="margin-bottom: 14px;">
-            <label class="field-label" for="regPassConfirm">Confirme a senha</label>
-            <input id="regPassConfirm" class="input" type="password" minlength="6" placeholder="Repita a senha" />
-          </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
+          <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" required />
         </div>
-        <button id="btnRegSubmit" class="btn btn-primary" type="submit" style="width:100%;">Enviar código por e-mail</button>
+        <div class="field-group" style="margin-bottom: 14px;">
+          <label class="field-label" for="regPassConfirm">Confirme a senha</label>
+          <input id="regPassConfirm" class="input" type="password" minlength="6" placeholder="Repita a senha" required />
+        </div>
+        <button id="btnRegSubmit" class="btn btn-primary" type="submit" style="width:100%;">Concluir cadastro</button>
         <div class="auth-footer-links">
           <button type="button" class="text-btn" id="btnBackFromRegister">← Voltar ao login</button>
         </div>
