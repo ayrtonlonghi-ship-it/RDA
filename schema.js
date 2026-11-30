@@ -1,29 +1,17 @@
-// Schema oficial da 2ª Cia / 1º BPTran sincronizado com a planilha diária (RDA DIARIO NOVO 2ª CIA)
+// Schema oficial da 2ª Cia / 1º BPTran sincronizado com a planilha diária
+// ATENÇÃO: DEJEM_DELEGADA_RDA_ALLOWED deve espelhar INDICADORES_SERVICO_RDA
+// + INDICADORES_COLUNA_RDA_DEJEM_DELEGADA do Codigo.gs. Se um lado mudar, o outro TAMBÉM.
 window.RDA_SCHEMA = (() => {
   const EQUIPES = [
-    "ADM",
-    "Sv Dia",
-    "1º Pelotão",
-    "1º Intermediário",
-    "2º Pelotão",
-    "2º Intermediário",
-    "3º Pelotão",
-    "4º Pelotão",
-    "5x2 Matutino",
-    "5x2 Vespertino",
-    "DEJEM Matutina",
-    "DEJEM Vespertina",
-    "DEJEM Noturna",
-    "DELEGADA MATUTINA",
-    "DELEGADA VESPERTINA",
-    "DELEGADA NOTURNA"
+    "ADM", "Sv Dia",
+    "1º Pelotão", "1º Intermediário", "2º Pelotão", "2º Intermediário",
+    "3º Pelotão", "4º Pelotão",
+    "5x2 Matutino", "5x2 Vespertino",
+    "DEJEM Matutina", "DEJEM Vespertina", "DEJEM Noturna",
+    "DELEGADA MATUTINA", "DELEGADA VESPERTINA", "DELEGADA NOTURNA"
   ];
 
-  const TURNOS = [
-    "Matutino",
-    "Vespertino",
-    "Noturno"
-  ];
+  const TURNOS = ["Matutino", "Vespertino", "Noturno"];
 
   const ATIVIDADE_CORES = {
     "RDA": "#111827",
@@ -39,11 +27,10 @@ window.RDA_SCHEMA = (() => {
     "Show": "#dc2626",
     "Manifestações": "#eab308",
     "OS - Ordens de Serviço": "#d98982",
-    "DELEGADA": "#4b5563",
+    "DELEGADA": "#7c2d12",
     "OPERAÇÃO DIVERSA": "#1e3a8a"
   };
 
-  // Campos de soma automática (não preenchidos manualmente)
   const TOTAIS = {
     r25: ["r21", "r22", "r23", "r24"],
     r36: ["r30", "r31", "r32", "r33", "r34", "r35"],
@@ -52,19 +39,17 @@ window.RDA_SCHEMA = (() => {
     r87: ["r82", "r84", "r86"]
   };
 
-  // Indicadores permitidos quando equipe DEJEM ou DELEGADA lança na atividade RDA (roteamento duplo)
   const DEJEM_DELEGADA_RDA_ALLOWED = new Set([
     "r9", "r15", "r16",
     "r30", "r31", "r32", "r33", "r34", "r35",
     "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
-    "r48", "r49", "r51", "r52", "r54",
+    "r48", "r49", "r51", "r52", "r53", "r54",
     "r61", "r62", "r63", "r64", "r65",
     "r89", "r90", "r91",
     "r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104",
     "r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"
   ]);
 
-  // Indicadores base (espelham MAPA_RDA da planilha diária da 2ª Cia)
   const M = {
     op_quantidade: { id: "op_quantidade", label: "Quantidade de Operação", type: "number" },
     op_presos_alcoolemia: { id: "op_presos_alcoolemia", label: "Quantidade de pessoas presas em flagrante (Alcoolemia)", type: "number" },
@@ -167,9 +152,7 @@ window.RDA_SCHEMA = (() => {
     r116: { id: "r116", label: "Nº de BOPC´s Confeccionados (criminal e acidente de trânsito)", type: "number" }
   };
 
-  function pick(ids) {
-    return ids.map(id => M[id]).filter(Boolean);
-  }
+  function pick(ids) { return ids.map(id => M[id]).filter(Boolean); }
 
   const STD_OP_SECTIONS = (includeQty, includeAiippp, extraIds) => {
     const prod = includeQty ? ["op_quantidade", "r61"] : ["r61"];
@@ -185,137 +168,46 @@ window.RDA_SCHEMA = (() => {
   };
 
   const ATIVIDADES = {
-    "RDA": {
-      name: "RDA",
-      color: ATIVIDADE_CORES["RDA"],
-      isOperation: false,
-      supportsBo: true,
-      sections: [
-        { title: "Produtividade", fields: pick(["r7", "r8", "r9", "r10", "r11", "r12", "r13"]) },
-        { title: "Mapa Força", fields: pick(["r15", "r16", "r17"]) },
-        { title: "Ocorrências atendidas", fields: pick(["r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28"]) },
-        { title: "Remoção de veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) },
-        { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
-        { title: "Condutores", fields: pick(["r48", "r49"]) },
-        { title: "Autuações de Trânsito", fields: pick(["r51", "r52", "r53", "r54", "r55"]) },
-        { title: "Arla 32", fields: pick(["r57", "r58", "r59"]) },
-        { title: "Fiscalização de condutores", fields: pick(["r61", "r62", "r63", "r64", "r65", "r66", "r67", "r68"]) },
-        { title: "Campanhas Educativas", fields: pick(["r70", "r71", "r72", "r73", "r74", "r75", "r76", "r77", "r78", "r79"]) },
-        { title: "Eventos", fields: pick(["r81", "r82", "r83", "r84", "r85", "r86", "r87"]) },
-        { title: "Ocorrências criminais", fields: pick(["r89", "r90", "r91"]) },
-        { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) },
-        { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r115", "r116"]) }
-      ]
-    },
-    "DEJEM": {
-      name: "DEJEM",
-      color: ATIVIDADE_CORES["DEJEM"],
-      isOperation: true,
-      requiresShift3: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "FIM DA LINHA": {
-      name: "FIM DA LINHA",
-      color: ATIVIDADE_CORES["FIM DA LINHA"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: [
-        { title: "Operação e Ocorrências", fields: pick(["op_quantidade", "r8", "r61", "r48", "r49", "r51", "r52", "r54", "r55"]) },
-        { title: "Etilômetro e Ônibus", fields: pick(["r62", "r63", "r64", "r65", "r41", "r33"]) },
-        { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg"]) },
-        { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) }
-      ]
-    },
-    "MECS": {
-      name: "MECS",
-      color: ATIVIDADE_CORES["MECS"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, false)
-    },
-    "ODS": {
-      name: "ODS",
-      color: ATIVIDADE_CORES["ODS"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, false, ["op_presos_alcoolemia"])
-    },
-    "CAVALO DE AÇO": {
-      name: "CAVALO DE AÇO",
-      color: ATIVIDADE_CORES["CAVALO DE AÇO"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, false)
-    },
-    "CAMINHÃO": {
-      name: "CAMINHÃO",
-      color: ATIVIDADE_CORES["CAMINHÃO"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, true)
-    },
-    "PRÓ-CARGA (VUC)": {
-      name: "PRÓ-CARGA (VUC)",
-      color: ATIVIDADE_CORES["PRÓ-CARGA (VUC)"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, false)
-    },
-    "PP - PRODUTOS PERIGOSOS": {
-      name: "PP - PRODUTOS PERIGOSOS",
-      color: ATIVIDADE_CORES["PP - PRODUTOS PERIGOSOS"],
-      isOperation: true,
-      hasGuincho: true,
-      sections: STD_OP_SECTIONS(true, true)
-    },
-    "Event. Esportivos-Futebol, etc": {
-      name: "Event. Esportivos-Futebol, etc",
-      color: ATIVIDADE_CORES["Event. Esportivos-Futebol, etc"],
-      isOperation: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "Show": {
-      name: "Show",
-      color: ATIVIDADE_CORES["Show"],
-      isOperation: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "Manifestações": {
-      name: "Manifestações",
-      color: ATIVIDADE_CORES["Manifestações"],
-      isOperation: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "OS - Ordens de Serviço": {
-      name: "OS - Ordens de Serviço",
-      color: ATIVIDADE_CORES["OS - Ordens de Serviço"],
-      isOperation: true,
-      hasOsNumber: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "DELEGADA": {
-      name: "DELEGADA",
-      color: ATIVIDADE_CORES["DELEGADA"],
-      isOperation: true,
-      requiresShift3: true,
-      sections: STD_OP_SECTIONS(false, false)
-    },
-    "OPERAÇÃO DIVERSA": {
-      name: "OPERAÇÃO DIVERSA",
-      color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"],
-      isOperation: true,
-      sections: STD_OP_SECTIONS(false, false)
-    }
+    "RDA": { name: "RDA", color: ATIVIDADE_CORES["RDA"], isOperation: false, supportsBo: true, sections: [
+      { title: "Produtividade", fields: pick(["r7", "r8", "r9", "r10", "r11", "r12", "r13"]) },
+      { title: "Mapa Força", fields: pick(["r15", "r16", "r17"]) },
+      { title: "Ocorrências atendidas", fields: pick(["r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28"]) },
+      { title: "Remoção de veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) },
+      { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
+      { title: "Condutores", fields: pick(["r48", "r49"]) },
+      { title: "Autuações de Trânsito", fields: pick(["r51", "r52", "r53", "r54", "r55"]) },
+      { title: "Arla 32", fields: pick(["r57", "r58", "r59"]) },
+      { title: "Fiscalização de condutores", fields: pick(["r61", "r62", "r63", "r64", "r65", "r66", "r67", "r68"]) },
+      { title: "Campanhas Educativas", fields: pick(["r70", "r71", "r72", "r73", "r74", "r75", "r76", "r77", "r78", "r79"]) },
+      { title: "Eventos", fields: pick(["r81", "r82", "r83", "r84", "r85", "r86", "r87"]) },
+      { title: "Ocorrências criminais", fields: pick(["r89", "r90", "r91"]) },
+      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) },
+      { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r115", "r116"]) }
+    ]},
+    "DEJEM": { name: "DEJEM", color: ATIVIDADE_CORES["DEJEM"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
+    "FIM DA LINHA": { name: "FIM DA LINHA", color: ATIVIDADE_CORES["FIM DA LINHA"], isOperation: true, hasGuincho: true, sections: [
+      { title: "Operação e Ocorrências", fields: pick(["op_quantidade", "r8", "r61", "r48", "r49", "r51", "r52", "r54", "r55"]) },
+      { title: "Etilômetro e Ônibus", fields: pick(["r62", "r63", "r64", "r65", "r41", "r33"]) },
+      { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg"]) },
+      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) }
+    ]},
+    "MECS": { name: "MECS", color: ATIVIDADE_CORES["MECS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
+    "ODS": { name: "ODS", color: ATIVIDADE_CORES["ODS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false, ["op_presos_alcoolemia"]) },
+    "CAVALO DE AÇO": { name: "CAVALO DE AÇO", color: ATIVIDADE_CORES["CAVALO DE AÇO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
+    "CAMINHÃO": { name: "CAMINHÃO", color: ATIVIDADE_CORES["CAMINHÃO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
+    "PRÓ-CARGA (VUC)": { name: "PRÓ-CARGA (VUC)", color: ATIVIDADE_CORES["PRÓ-CARGA (VUC)"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
+    "PP - PRODUTOS PERIGOSOS": { name: "PP - PRODUTOS PERIGOSOS", color: ATIVIDADE_CORES["PP - PRODUTOS PERIGOSOS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
+    "Event. Esportivos-Futebol, etc": { name: "Event. Esportivos-Futebol, etc", color: ATIVIDADE_CORES["Event. Esportivos-Futebol, etc"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
+    "Show": { name: "Show", color: ATIVIDADE_CORES["Show"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
+    "Manifestações": { name: "Manifestações", color: ATIVIDADE_CORES["Manifestações"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
+    "OS - Ordens de Serviço": { name: "OS - Ordens de Serviço", color: ATIVIDADE_CORES["OS - Ordens de Serviço"], isOperation: true, hasOsNumber: true, sections: STD_OP_SECTIONS(false, false) },
+    "DELEGADA": { name: "DELEGADA", color: ATIVIDADE_CORES["DELEGADA"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
+    "OPERAÇÃO DIVERSA": { name: "OPERAÇÃO DIVERSA", color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"], isOperation: true, sections: STD_OP_SECTIONS(false, false) }
   };
 
   return {
-    EQUIPES,
-    TURNOS,
-    ATIVIDADE_CORES,
-    TOTAIS,
-    DEJEM_DELEGADA_RDA_ALLOWED,
-    METRICS: M,
-    ATIVIDADES,
+    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS,
+    DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
     ACTIVITY_ORDER: Object.keys(ATIVIDADES)
   };
 })();
