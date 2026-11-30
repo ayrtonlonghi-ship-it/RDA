@@ -8,10 +8,6 @@
   const LS_WEBAPP = "rda2cia_webapp_url";
   const LS_DRAFT_PREFIX = "rda2cia_draft_v1_";
 
-  // CORRIGIDO: timeout padrão de API + timeout maior para operações pesadas
-  const API_TIMEOUT_MS = 90 * 1000;
-  const API_TIMEOUT_REBUILD_MS = 3 * 60 * 1000;
-
   const MONTH_NAMES = [
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
@@ -36,7 +32,9 @@
   };
 
   // ===== UTILITÁRIOS =====
-  function $(id) { return document.getElementById(id); }
+  function $(id) {
+    return document.getElementById(id);
+  }
 
   function currentYearMonth() {
     const d = new Date();
@@ -77,7 +75,9 @@
     });
   }
 
-  function formatInt(n) { return Number(n || 0).toLocaleString("pt-BR"); }
+  function formatInt(n) {
+    return Number(n || 0).toLocaleString("pt-BR");
+  }
 
   function esc(str) {
     return String(str == null ? "" : str)
@@ -146,7 +146,7 @@
     label.textContent = text;
   }
 
-  // ===== API (CORRIGIDO: timeout + mustChangePassword handler) =====
+  // ===== CHAMADA À API APPS SCRIPT (CORS-SAFE TEXT/PLAIN POST) =====
   async function apiCall(action, payload = {}, opts = {}) {
     const url = getWebappUrl();
     if (!url) {
@@ -159,31 +159,22 @@
       ...payload
     });
 
-    const timeoutMs = opts.timeoutMs || API_TIMEOUT_MS;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
     let res;
     try {
       res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body,
-        signal: controller.signal
+        body
       });
     } catch (err) {
       setConnStatus("err", "Falha de conexão");
-      if (err.name === "AbortError") {
-        throw new Error("O servidor demorou demais para responder. Tente novamente.");
-      }
       throw new Error("Não foi possível conectar ao Google Apps Script. Verifique a internet e a URL de implantação.");
-    } finally {
-      clearTimeout(timeoutId);
     }
 
     let data;
-    try { data = await res.json(); }
-    catch (err) {
+    try {
+      data = await res.json();
+    } catch (err) {
       throw new Error("Resposta inválida do servidor Apps Script. Confirme se a implantação está publicada como 'Qualquer pessoa'.");
     }
 
@@ -191,10 +182,6 @@
       if (data && data.code === "unauthorized" && !opts.skipAuth) {
         clearSession();
         showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
-      }
-      // CORRIGIDO: se o backend exige troca de senha, reabre o modal
-      if (data && data.code === "mustChangePassword" && !opts.skipAuth) {
-        openChangePasswordModal(true);
       }
       throw new Error((data && (data.erro || data.error || data.message)) || "Erro ao processar solicitação.");
     }
@@ -207,7 +194,9 @@
   function saveSession(token, user) {
     state.token = token;
     state.user = user;
-    try { localStorage.setItem(LS_SESSION, JSON.stringify({ token, user })); } catch (e) {}
+    try {
+      localStorage.setItem(LS_SESSION, JSON.stringify({ token, user }));
+    } catch (e) {}
   }
 
   function loadSession() {
@@ -249,7 +238,11 @@
 
   function showAuthAlert(msg, type = "error") {
     const box = $("authAlert");
-    if (!msg) { box.classList.add("hidden"); box.textContent = ""; return; }
+    if (!msg) {
+      box.classList.add("hidden");
+      box.textContent = "";
+      return;
+    }
     box.className = `auth-alert ${type}`;
     box.textContent = msg;
     box.classList.remove("hidden");
@@ -270,7 +263,6 @@
 
   const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
 
-  // CORRIGIDO: bloqueia antes de qualquer setView/refresh
   async function enterApp() {
     $("authScreen").classList.add("hidden");
     $("appShell").classList.remove("hidden");
@@ -279,15 +271,16 @@
     populateFilterSelects();
     $("globalMonthPicker").value = state.month;
 
-    if (state.user && state.user.mustChangePassword) {
-      openChangePasswordModal(true);
-      return;
+    if (isAdmin()) {
+      setView("resumo-mensal");
+    } else {
+      startNewLaunch();
     }
 
-    if (isAdmin()) setView("resumo-mensal");
-    else startNewLaunch();
-
     await refreshAllData();
+    if (state.user && state.user.mustChangePassword) {
+      openChangePasswordModal(true);
+    }
   }
 
   function renderUserHeader() {
@@ -302,23 +295,23 @@
 
   function applyRoleVisibility() {
     const admin = isAdmin();
-    document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !admin));
-    if (!admin && ADMIN_VIEWS.has(state.view)) startNewLaunch();
+    document.querySelectorAll(".admin-only").forEach(el => {
+      el.classList.toggle("hidden", !admin);
+    });
+    if (!admin && ADMIN_VIEWS.has(state.view)) {
+      startNewLaunch();
+    }
   }
 
-  // ===== CARREGAMENTO DE DADOS (CORRIGIDO: resiliência parcial) =====
+  // ===== CARREGAMENTO DE DADOS =====
   async function refreshAllData() {
     try {
-      const promises = [apiCall("listLaunches", { month: state.month })];
+      const promises = [
+        apiCall("listLaunches", { month: state.month })
+      ];
       if (isAdmin()) {
-        promises.push(apiCall("listDailySheets", { month: state.month }).catch(err => {
-          console.warn("listDailySheets falhou:", err);
-          return { days: state.dailySheets, config: state.monthConfig };
-        }));
-        promises.push(apiCall("listOfficers").catch(err => {
-          console.warn("listOfficers falhou:", err);
-          return { officers: state.officers };
-        }));
+        promises.push(apiCall("listDailySheets", { month: state.month }));
+        promises.push(apiCall("listOfficers"));
       }
       const [launchRes, sheetRes, offRes] = await Promise.all(promises);
       state.launches = launchRes.launches || [];
@@ -327,6 +320,7 @@
         if (sheetRes.config) state.monthConfig = sheetRes.config;
       }
       if (offRes && offRes.officers) state.officers = offRes.officers;
+
       renderCurrentView();
     } catch (err) {
       toast(err.message);
@@ -347,9 +341,6 @@
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
     $("sidebar").classList.remove("open");
-    const backdrop = $("sidebarBackdrop");
-    if (backdrop) backdrop.classList.add("hidden");
-    $("mobileMenuBtn").setAttribute("aria-expanded", "false");
     renderCurrentView();
   }
 
@@ -404,7 +395,6 @@
       sel.innerHTML = `<option value="ALL">Todas as equipes</option>` +
         SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
       sel.value = prev;
-      if (!sel.value) sel.value = "ALL";
     });
 
     const actSelects = ["rmFilterActivity", "lcFilterActivity"];
@@ -414,9 +404,9 @@
       sel.innerHTML = `<option value="ALL">Todas as atividades</option>` +
         SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
       sel.value = prev;
-      if (!sel.value) sel.value = "ALL";
     });
 
+    // Selects do formulário de lançamento e cadastro
     $("fTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
     $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
       SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
@@ -428,10 +418,14 @@
     if (item.deleted) return `<span class="pill-badge red">Excluído</span>`;
     if (item.driveStatus === "CONCLUIDO" || item.driveStatus === "SINCRONIZADO") {
       const url = safeDriveUrl(item.driveUrl);
-      if (url) return `<a href="${esc(url)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
+      if (url) {
+        return `<a href="${esc(url)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
+      }
       return `<span class="pill-badge green">Modelo preenchido</span>`;
     }
-    if (item.driveStatus === "ERRO") return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
+    if (item.driveStatus === "ERRO") {
+      return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
+    }
     return `<span class="pill-badge amber">Pendente</span>`;
   }
 
@@ -469,6 +463,7 @@
     $("kpiVeicFisc").textContent = formatInt(totalFisc);
     $("kpiOcorrencias").textContent = formatInt(totalOcor);
     $("kpiVeicRem").textContent = formatInt(totalRem);
+
     $("statLancamentos").textContent = formatInt(filtered.length);
     $("statDias").textContent = `${daysActive.size} / ${daysCount}`;
     $("statEfetivo").textContent = formatInt(totalEf);
@@ -484,7 +479,12 @@
     const chartEl = $("dailyChart");
     const axisLabels = [1, 5, 10, 15, 20, 25, daysCount];
 
-    let html = `<div class="chart-yaxis"><span>${formatInt(maxVal)}</span><span>0</span></div>`;
+    let html = `
+      <div class="chart-yaxis">
+        <span>${formatInt(maxVal)}</span>
+        <span>0</span>
+      </div>
+    `;
 
     byDay.forEach((val, idx) => {
       const day = idx + 1;
@@ -545,7 +545,9 @@
 
     const grouped = {};
     SCHEMA.ACTIVITY_ORDER.forEach(op => {
-      grouped[op] = { count: 0, autuacoes: 0, veicFisc: 0, ocorrencias: 0, veicRem: 0, values: {} };
+      grouped[op] = {
+        count: 0, autuacoes: 0, veicFisc: 0, ocorrencias: 0, veicRem: 0, values: {}
+      };
     });
 
     filtered.forEach(item => {
@@ -567,7 +569,10 @@
       const color = SCHEMA.ATIVIDADE_CORES[op] || "#6b7280";
       return `
         <tr style="cursor:pointer;" data-expand-op="${esc(op)}">
-          <td><span class="act-dot" style="background:${color};"></span><strong>${esc(op)}</strong></td>
+          <td>
+            <span class="act-dot" style="background:${color};"></span>
+            <strong>${esc(op)}</strong>
+          </td>
           <td>${formatInt(g.count)}</td>
           <td>${formatInt(g.autuacoes)}</td>
           <td>${formatInt(g.veicFisc)}</td>
@@ -613,14 +618,10 @@
   }
 
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
-  // CORRIGIDO: limpa Sets de expansão para não vazar estado
   function startNewLaunch() {
     state.editingLaunch = null;
     state.formValues = {};
     state.formBos = [];
-    state.expandedActivities.clear();
-    state.collapsedSections.clear();
-
     $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
     $("nlTitle").textContent = "Novo lançamento";
     $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
@@ -656,7 +657,7 @@
     $("fDate").value = launch.date || todayIso();
     $("fTeam").value = launch.team || "ADM";
     $("fOperation").value = launch.operation || "RDA";
-    $("fOperation").disabled = true;
+    $("fOperation").disabled = true; // preserva chave única no Sheets diário
     $("fShift").value = launch.shift || "";
     $("fStartTime").value = launch.startTime || "";
     $("fEndTime").value = launch.endTime || "";
@@ -726,6 +727,7 @@
     const isDejemTeam = /^DEJEM(?:\s|$)/i.test(team);
     const isDelegadaTeam = /^DELEGADA(?:\s|$)/i.test(team);
 
+    // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
     if (isDejemTeam || isDelegadaTeam) {
       if (/noturn/i.test(team)) $("fShift").value = "Noturno";
       else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
@@ -737,7 +739,7 @@
 
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     $("osNumberWrap").classList.toggle("hidden", !cfg.hasOsNumber);
-
+    // Nas operações, estes campos preenchem o cabeçalho da coluna na planilha diária
     const precisaCabecalho = op !== "RDA" && !cfg.requiresShift3;
     document.querySelectorAll("[data-req-op]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho));
     document.querySelectorAll("[data-req-loc]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho || !!cfg.hasOsNumber));
@@ -780,7 +782,7 @@
     $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.${dejemHint}`;
 
     let totalFilled = 0;
-    const html = cfg.sections.map(sec => {
+    const html = cfg.sections.map((sec, idx) => {
       const secKey = `${op}::${sec.title}`;
       const visibleFields = sec.fields.filter(f => fieldAllowedForLaunch(f, op, team));
       const matchingFields = visibleFields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
@@ -847,21 +849,32 @@
     const op = $("fOperation").value || "RDA";
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const wrap = $("boListWrap");
-    if (!cfg.supportsBo) { wrap.innerHTML = ""; return; }
+    if (!cfg.supportsBo) {
+      wrap.innerHTML = "";
+      return;
+    }
     if (!state.formBos.length) {
       wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência registrada para o quadro da 2ª Cia.</p>`;
       return;
     }
     wrap.innerHTML = state.formBos.map((b, i) => `
       <div class="bo-row" data-bo-index="${i}">
-        <div class="field-group"><label class="field-label">VTR</label>
-          <input class="input" data-bo-field="vehicle" type="text" placeholder="Ex.: T-01215" value="${esc(b.vehicle || "")}" /></div>
-        <div class="field-group"><label class="field-label">Talão</label>
-          <input class="input" data-bo-field="ticket" type="text" placeholder="Ex.: 05359" value="${esc(b.ticket || "")}" /></div>
-        <div class="field-group"><label class="field-label">Natureza / BOPC</label>
-          <input class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12 ou BOPC QR3947" value="${esc(b.nature || "")}" /></div>
-        <div class="field-group"><label class="field-label">DP / Destino</label>
-          <input class="input" data-bo-field="station" type="text" placeholder="Ex.: 89º DP NOC" value="${esc(b.station || "")}" /></div>
+        <div class="field-group">
+          <label class="field-label">VTR</label>
+          <input class="input" data-bo-field="vehicle" type="text" placeholder="Ex.: T-01215" value="${esc(b.vehicle || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Talão</label>
+          <input class="input" data-bo-field="ticket" type="text" placeholder="Ex.: 05359" value="${esc(b.ticket || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Natureza / BOPC</label>
+          <input class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12 ou BOPC QR3947" value="${esc(b.nature || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">DP / Destino</label>
+          <input class="input" data-bo-field="station" type="text" placeholder="Ex.: 89º DP NOC" value="${esc(b.station || "")}" />
+        </div>
         <button class="btn btn-danger btn-sm" type="button" data-remove-bo="${i}">Remover</button>
       </div>
     `).join("");
@@ -892,7 +905,9 @@
     const op = $("fOperation").value;
 
     if (!date) return "Informe a data de início do serviço.";
-    if (!isAdmin() && date > todayIso()) return "Somente administradores podem lançar datas futuras.";
+    if (!isAdmin() && date > todayIso()) {
+      return "Somente administradores podem lançar datas futuras.";
+    }
     if (!team) return "Selecione a equipe / pelotão.";
     if (!shift) return "Selecione o turno do serviço.";
 
@@ -953,7 +968,9 @@
           : num(vals[f.id]);
         if (v > 0) secLines.push(`${f.sheetLabel || f.label}: ${v}`);
       });
-      if (secLines.length) lines.push("", sec.title.toUpperCase(), ...secLines);
+      if (secLines.length) {
+        lines.push("", sec.title.toUpperCase(), ...secLines);
+      }
     });
 
     if (Array.isArray(item.bo) && item.bo.length) {
@@ -962,7 +979,9 @@
         lines.push(`- VTR: ${b.vehicle || "-"} | Talão: ${b.ticket || "-"} | Nat: ${b.nature || "-"} | DP: ${b.station || "-"}`);
       });
     }
-    if (item.notes && item.notes.trim()) lines.push("", "OBSERVAÇÕES:", item.notes.trim());
+    if (item.notes && item.notes.trim()) {
+      lines.push("", "OBSERVAÇÕES:", item.notes.trim());
+    }
     return lines.join("\n");
   }
 
@@ -1018,7 +1037,9 @@
       </div>
     `;
 
-    if (item.driveError) body += `<div class="auth-alert error">Motivo no Drive: ${esc(item.driveError)}</div>`;
+    if (item.driveError) {
+      body += `<div class="auth-alert error">Motivo no Drive: ${esc(item.driveError)}</div>`;
+    }
 
     const filledHtml = cfg.sections.map(sec => {
       const rows = sec.fields.map(f => {
@@ -1057,8 +1078,12 @@
     if (!item.deleted && item.driveStatus !== "CONCLUIDO") {
       actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Re-sincronizar planilha</button>`);
     }
-    if (canEdit) actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
-    if (canDelete) actions.push(`<button class="btn btn-danger" type="button" id="mdlDelete">Excluir</button>`);
+    if (canEdit) {
+      actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
+    }
+    if (canDelete) {
+      actions.push(`<button class="btn btn-danger" type="button" id="mdlDelete">Excluir</button>`);
+    }
 
     $("detailActions").innerHTML = actions.join("");
     $("detailModal").classList.remove("hidden");
@@ -1073,7 +1098,7 @@
     if ($("mdlRetryDrive")) {
       $("mdlRetryDrive").onclick = async () => {
         try {
-          await apiCall("syncLaunchToSheet", { id: item.id }, { timeoutMs: API_TIMEOUT_REBUILD_MS });
+          await apiCall("syncLaunchToSheet", { id: item.id });
           toast("Planilha diária sincronizada!");
           $("detailModal").classList.add("hidden");
           await refreshAllData();
@@ -1123,7 +1148,9 @@
         <td>${esc(o.re)}</td>
         <td>${esc(o.team)}</td>
         <td>${esc(o.email || "—")}</td>
-        <td><span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span></td>
+        <td>
+          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
+        </td>
         <td>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
@@ -1203,17 +1230,15 @@
     }).join("");
   }
 
-  // CORRIGIDO: promove para forced se user.mustChangePassword estiver true
   function openChangePasswordModal(forced) {
-    const isForced = !!forced || !!(state.user && state.user.mustChangePassword);
     $("cpCurrent").value = "";
     $("cpNew").value = "";
     $("cpConfirm").value = "";
-    $("cpCurrentWrap").classList.toggle("hidden", isForced);
-    $("cpCurrent").required = !isForced;
-    $("cpCloseBtn").classList.toggle("hidden", isForced);
-    $("cpTitle").textContent = isForced ? "Defina sua senha pessoal" : "Alterar minha senha";
-    $("cpSub").textContent = isForced
+    $("cpCurrentWrap").classList.toggle("hidden", !!forced);
+    $("cpCurrent").required = !forced;
+    $("cpCloseBtn").classList.toggle("hidden", !!forced);
+    $("cpTitle").textContent = forced ? "Defina sua senha pessoal" : "Alterar minha senha";
+    $("cpSub").textContent = forced
       ? "Você entrou com uma senha temporária. Cadastre sua nova senha para continuar."
       : "Escolha uma nova senha com pelo menos 6 caracteres.";
     $("changePassModal").classList.remove("hidden");
@@ -1273,23 +1298,6 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
-  }
-
-  // ===== SIDEBAR MOBILE (CORRIGIDO) =====
-  function openSidebar() {
-    const sidebar = $("sidebar");
-    const backdrop = $("sidebarBackdrop");
-    sidebar.classList.add("open");
-    if (backdrop) backdrop.classList.remove("hidden");
-    $("mobileMenuBtn").setAttribute("aria-expanded", "true");
-  }
-
-  function closeSidebar() {
-    const sidebar = $("sidebar");
-    const backdrop = $("sidebarBackdrop");
-    sidebar.classList.remove("open");
-    if (backdrop) backdrop.classList.add("hidden");
-    $("mobileMenuBtn").setAttribute("aria-expanded", "false");
   }
 
   // ===== EVENTOS =====
@@ -1415,15 +1423,8 @@
       }
     };
 
-    // Header / Sidebar / Nav (CORRIGIDO: backdrop + aria)
-    $("mobileMenuBtn").onclick = () => {
-      const isOpen = $("sidebar").classList.contains("open");
-      if (isOpen) closeSidebar();
-      else openSidebar();
-    };
-    const backdropEl = $("sidebarBackdrop");
-    if (backdropEl) backdropEl.onclick = closeSidebar;
-
+    // Header / Sidebar / Nav
+    $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
     async function logoutUser(message) {
       // Antes, sair só apagava o token do navegador: o token continuava
       // válido no servidor por até 30 dias. Agora ele é invalidado lá.
@@ -1433,8 +1434,7 @@
     }
     $("btnLogout").onclick = () => logoutUser("Você saiu do sistema.");
     $("btnSwitchUser").onclick = () => logoutUser("Entre com o usuário desejado.");
-    // CORRIGIDO: se mustChangePassword, promove para forced
-    $("userProfileBtn").onclick = () => openChangePasswordModal(!!(state.user && state.user.mustChangePassword));
+    $("userProfileBtn").onclick = () => openChangePasswordModal(false);
 
     $("globalMonthPicker").onchange = async (e) => {
       if (!e.target.value) return;
@@ -1514,24 +1514,12 @@
       renderLancamentos();
     };
 
-    // Delegação global (detalhes + fechar modal com guard mustChangePassword)
+    // Ver detalhes (delegado para tabelas)
     document.addEventListener("click", (e) => {
-      const detailBtn = e.target.closest("[data-detail-id]");
-      if (detailBtn) {
-        openDetailModal(detailBtn.dataset.detailId);
-        return;
-      }
+      const btn = e.target.closest("[data-detail-id]");
+      if (btn) openDetailModal(btn.dataset.detailId);
       const closeTarget = e.target.closest("[data-close-modal]");
-      if (closeTarget) {
-        const id = closeTarget.dataset.closeModal;
-        // CORRIGIDO: não deixa fechar o modal de senha quando obrigatório
-        if (id === "changePassModal" && state.user && state.user.mustChangePassword) {
-          toast("Você precisa alterar a senha antes de continuar.");
-          return;
-        }
-        const el = $(id);
-        if (el) el.classList.add("hidden");
-      }
+      if (closeTarget) $(closeTarget.dataset.closeModal).classList.add("hidden");
     });
 
     // Formulário de lançamento
@@ -1556,7 +1544,7 @@
 
     $("metricSectionsWrap").addEventListener("input", (e) => {
       const inp = e.target.closest("[data-metric-id]");
-      if (!inp || inp.readOnly) return;
+      if (!inp) return;
       const id = inp.dataset.metricId;
       state.formValues[id] = inp.value;
       recalcFormTotals();
@@ -1652,7 +1640,10 @@
     $("launchForm").onsubmit = async (e) => {
       e.preventDefault();
       const errMsg = validateLaunchForm();
-      if (errMsg) { toast(errMsg); return; }
+      if (errMsg) {
+        toast(errMsg);
+        return;
+      }
 
       const op = $("fOperation").value;
       const team = $("fTeam").value;
@@ -1682,7 +1673,7 @@
           values: collectCleanValues(op)
         };
 
-        const res = await apiCall("submitLaunch", { registro: payload }, { timeoutMs: API_TIMEOUT_REBUILD_MS });
+        const res = await apiCall("submitLaunch", { registro: payload });
         clearDraftForCurrentOp();
         state.editingLaunch = null;
         state.month = payload.date.slice(0, 7);
@@ -1769,27 +1760,22 @@
       } catch (err) { toast(err.message); }
     };
 
-    // CORRIGIDO: ao trocar senha obrigatória, continua o fluxo (setView + refresh)
     $("changePassForm").onsubmit = async (e) => {
       e.preventDefault();
       const np = $("cpNew").value;
-      if (np !== $("cpConfirm").value) { toast("As novas senhas não conferem."); return; }
+      if (np !== $("cpConfirm").value) {
+        toast("As novas senhas não conferem.");
+        return;
+      }
       try {
         await apiCall("changePassword", {
           currentPassword: $("cpCurrent").value,
           newPassword: np
         });
-        const wasForced = !!(state.user && state.user.mustChangePassword);
         state.user.mustChangePassword = false;
         saveSession(state.token, state.user);
         $("changePassModal").classList.add("hidden");
         toast("Senha atualizada com sucesso.");
-
-        if (wasForced) {
-          if (isAdmin()) setView("resumo-mensal");
-          else startNewLaunch();
-          await refreshAllData();
-        }
       } catch (err) { toast(err.message); }
     };
 
@@ -1830,7 +1816,7 @@
       if (rebuildDate) {
         if (!confirm(`Refazer a planilha de ${formatDateBr(rebuildDate)} do zero?\n\nOs números das células de entrada serão apagados e recalculados a partir dos lançamentos do sistema. Edições manuais feitas nessas células serão perdidas.`)) return;
         try {
-          const res = await apiCall("syncDayToSheet", { date: rebuildDate, rebuild: true }, { timeoutMs: API_TIMEOUT_REBUILD_MS });
+          const res = await apiCall("syncDayToSheet", { date: rebuildDate, rebuild: true });
           toast(`Planilha de ${formatDateBr(rebuildDate)} refeita (${res.synced || 0} lançamento(s)).`);
           await refreshAllData();
         } catch (err) { toast(err.message); }
@@ -1839,7 +1825,7 @@
       const date = e.target.closest("[data-sync-day]")?.dataset.syncDay;
       if (!date) return;
       try {
-        const res = await apiCall("syncDayToSheet", { date }, { timeoutMs: API_TIMEOUT_REBUILD_MS });
+        const res = await apiCall("syncDayToSheet", { date });
         toast(`Dia ${formatDateBr(date)} sincronizado (${res.synced || 0} lançamento(s)).`);
         await refreshAllData();
       } catch (err) { toast(err.message); }
