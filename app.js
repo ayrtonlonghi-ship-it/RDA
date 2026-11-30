@@ -31,7 +31,8 @@
     formBos: [],
     expandedActivities: new Set(),
     collapsedSections: new Set(),
-    resetPending: false
+    resetPending: false,
+    registerPending: false
   };
 
   // ===== UTILITÁRIOS =====
@@ -255,7 +256,7 @@
   }
 
   function switchAuthMode(mode) {
-    ["loginForm", "resetForm", "bootstrapForm"].forEach(id => $(id).classList.add("hidden"));
+    ["loginForm", "resetForm", "registerForm"].forEach(id => $(id).classList.add("hidden"));
     $(mode).classList.remove("hidden");
     showAuthAlert("");
   }
@@ -1301,8 +1302,13 @@
       switchAuthMode("resetForm");
     };
     $("btnBackFromReset").onclick = () => switchAuthMode("loginForm");
-    $("btnShowBootstrap").onclick = () => switchAuthMode("bootstrapForm");
-    $("btnBackFromBoot").onclick = () => switchAuthMode("loginForm");
+    $("btnShowRegister").onclick = () => {
+      state.registerPending = false;
+      $("registerStep2").classList.add("hidden");
+      $("btnRegSubmit").textContent = "Enviar código por e-mail";
+      switchAuthMode("registerForm");
+    };
+    $("btnBackFromRegister").onclick = () => switchAuthMode("loginForm");
     $("btnShowConfig").onclick = () => {
       $("cfgWebappUrl").value = getWebappUrl();
       $("configUrlModal").classList.remove("hidden");
@@ -1342,7 +1348,7 @@
           state.resetPending = true;
           $("resetStep2").classList.remove("hidden");
           $("btnResetSubmit").textContent = "Redefinir senha agora";
-          showAuthAlert("Se o RE e o e-mail conferirem, enviamos um código de 6 dígitos para o seu e-mail.", "success");
+          showAuthAlert("Se o RE e o e-mail conferirem, enviamos um código de 6 dígitos para o seu e-mail. Não chegou? Verifique a caixa de spam ou procure o Administrador.", "success");
         } else {
           await apiCall("confirmPasswordReset", {
             re: $("resetRe").value.trim(),
@@ -1365,21 +1371,43 @@
       }
     };
 
-    $("bootstrapForm").onsubmit = async (e) => {
+    $("registerForm").onsubmit = async (e) => {
       e.preventDefault();
       showAuthAlert("");
-      const btn = $("btnBootSubmit");
+      const btn = $("btnRegSubmit");
       btn.disabled = true;
       try {
-        const res = await apiCall("bootstrapAdmin", {
-          name: $("bootName").value.trim(),
-          re: $("bootRe").value.trim(),
-          email: $("bootEmail").value.trim(),
-          password: $("bootPass").value
-        }, { skipAuth: true });
-        saveSession(res.token, res.user);
-        await enterApp();
-        toast("Administrador inicial criado com sucesso!");
+        if (!state.registerPending) {
+          await apiCall("requestRegistrationCode", {
+            name: $("regName").value.trim(),
+            re: $("regRe").value.trim(),
+            email: $("regEmail").value.trim()
+          }, { skipAuth: true });
+          state.registerPending = true;
+          $("registerStep2").classList.remove("hidden");
+          $("btnRegSubmit").textContent = "Criar conta";
+          showAuthAlert("Enviamos um código de 6 dígitos para o seu e-mail.", "success");
+        } else {
+          const pass = $("regPass").value;
+          if (pass !== $("regPassConfirm").value) {
+            showAuthAlert("As senhas não conferem.", "error");
+            return;
+          }
+          await apiCall("confirmRegistration", {
+            re: $("regRe").value.trim(),
+            email: $("regEmail").value.trim(),
+            code: $("regCode").value.trim(),
+            password: pass
+          }, { skipAuth: true });
+          showAuthAlert("Cadastro criado! Aguarde o Administrador ativar seu acesso.", "success");
+          state.registerPending = false;
+          $("registerStep2").classList.add("hidden");
+          $("btnRegSubmit").textContent = "Enviar código por e-mail";
+          $("regCode").value = "";
+          $("regPass").value = "";
+          $("regPassConfirm").value = "";
+          setTimeout(() => switchAuthMode("loginForm"), 2200);
+        }
       } catch (err) {
         showAuthAlert(err.message, "error");
       } finally {
