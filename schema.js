@@ -148,6 +148,7 @@ window.RDA_SCHEMA = (() => {
     r112: { id: "r112", label: "Quantidade de crack apreendido (em Kg)", type: "number", step: "0.001" },
     r113: { id: "r113", label: "Quantidade de maconha apreendida (em Kg)", type: "number", step: "0.001" },
     r114kg: { id: "r114kg", label: "Quantidade de outros entorpecentes (em Kg)", type: "number", step: "0.001" },
+    r114un: { id: "r114un", label: "Quantidade de outros entorpecentes (em UN)", type: "number", step: "1" },
     r115: { id: "r115", label: "Animais apreendidos", type: "number" },
     r116: { id: "r116", label: "Nº de BOPC´s Confeccionados (criminal e acidente de trânsito)", type: "number" }
   };
@@ -182,13 +183,13 @@ window.RDA_SCHEMA = (() => {
       { title: "Eventos", fields: pick(["r81", "r82", "r83", "r84", "r85", "r86", "r87"]) },
       { title: "Ocorrências criminais", fields: pick(["r89", "r90", "r91"]) },
       { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) },
-      { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r115", "r116"]) }
+      { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"]) }
     ]},
     "DEJEM": { name: "DEJEM", color: ATIVIDADE_CORES["DEJEM"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
     "FIM DA LINHA": { name: "FIM DA LINHA", color: ATIVIDADE_CORES["FIM DA LINHA"], isOperation: true, hasGuincho: true, sections: [
       { title: "Operação e Ocorrências", fields: pick(["op_quantidade", "r8", "r61", "r48", "r49", "r51", "r52", "r54", "r55"]) },
       { title: "Etilômetro e Ônibus", fields: pick(["r62", "r63", "r64", "r65", "r41", "r33"]) },
-      { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg"]) },
+      { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg", "r114un"]) },
       { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) }
     ]},
     "MECS": { name: "MECS", color: ATIVIDADE_CORES["MECS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
