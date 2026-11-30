@@ -436,26 +436,26 @@
 
               <div class="form-grid-3" style="margin-top:12px;">
                 <div class="field-group">
-                  <label class="field-label" for="fStartTime">Horário inicial</label>
+                  <label class="field-label" for="fStartTime">Horário inicial <span class="req-star hidden" data-req-op>*</span></label>
                   <input id="fStartTime" class="input" type="time" />
                 </div>
                 <div class="field-group">
-                  <label class="field-label" for="fEndTime">Horário final</label>
+                  <label class="field-label" for="fEndTime">Horário final <span class="req-star hidden" data-req-op>*</span></label>
                   <input id="fEndTime" class="input" type="time" />
                 </div>
                 <div class="field-group">
-                  <label class="field-label" for="fLocation">Local / endereço</label>
-                  <input id="fLocation" class="input" type="text" placeholder="Ex.: Rua / Av. / OS nº" />
+                  <label class="field-label" for="fLocation">Local / endereço <span class="req-star hidden" data-req-loc>*</span></label>
+                  <input id="fLocation" class="input" type="text" placeholder="Ex.: Rua / Av. (vai para o cabeçalho ENDEREÇO)" />
                 </div>
               </div>
 
               <div class="form-grid-2" style="margin-top:12px;">
                 <div class="field-group">
-                  <label class="field-label" for="fArea">Batalhão de área / CPA</label>
+                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star hidden" data-req-op>*</span></label>
                   <input id="fArea" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia ou 4º BPM/M" />
                 </div>
                 <div id="osNumberWrap" class="field-group hidden">
-                  <label class="field-label" for="fOsNumber">Número da Ordem de Serviço</label>
+                  <label class="field-label" for="fOsNumber">Número da Ordem de Serviço <span class="req-star">*</span></label>
                   <input id="fOsNumber" class="input" type="text" placeholder="Ex.: 615/03/26" />
                 </div>
               </div>
@@ -483,7 +483,7 @@
               </div>
 
               <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
-                Preencha apenas os indicadores com resultado neste serviço; campos vazios são considerados zero e não aparecem no resumo do WhatsApp. Totais são calculados automaticamente.
+                Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.
               </p>
 
               <div id="metricSectionsWrap"></div>
