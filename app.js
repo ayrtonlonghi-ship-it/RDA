@@ -1290,8 +1290,7 @@
     if ($("btnShowRegister")) {
       $("btnShowRegister").onclick = () => {
         state.registerPending = false;
-        if ($("registerStep2")) $("registerStep2").classList.add("hidden");
-        if ($("btnRegSubmit")) $("btnRegSubmit").textContent = "Enviar código por e-mail";
+        if ($("btnRegSubmit")) $("btnRegSubmit").textContent = "Concluir cadastro";
         switchAuthMode("registerForm");
       };
     }
@@ -1386,41 +1385,32 @@
         const btn = $("btnRegSubmit");
         btn.disabled = true;
         try {
-          if (!state.registerPending) {
-            const regName = $("regName").value.trim().toUpperCase();
-            const regEmail = $("regEmail").value.trim().toLowerCase();
-            if (!isPmEmail(regEmail)) {
-              throw new Error("O cadastro aceita apenas e-mail institucional @policiamilitar.sp.gov.br.");
-            }
-            $("regName").value = regName;
-            await apiCall("requestRegistrationCode", {
-              name: regName,
-              re: $("regRe").value.trim(),
-              email: regEmail
-            }, { skipAuth: true });
-            state.registerPending = true;
-            $("registerStep2").classList.remove("hidden");
-            btn.textContent = "Concluir cadastro";
-            showAuthAlert("Enviamos um código de 6 dígitos para o seu e-mail. Preencha abaixo para concluir.", "success");
-          } else {
-            const pass = $("regPass").value;
-            const confirmPass = $("regPassConfirm").value;
-            if (pass !== confirmPass) {
-              throw new Error("A confirmação de senha não confere.");
-            }
-            await apiCall("confirmRegistration", {
-              re: $("regRe").value.trim(),
-              email: $("regEmail").value.trim(),
-              code: $("regCode").value.trim(),
-              password: pass
-            }, { skipAuth: true });
-            state.registerPending = false;
-            $("registerForm").reset();
-            $("registerStep2").classList.add("hidden");
-            btn.textContent = "Enviar código por e-mail";
-            showAuthAlert("Cadastro concluído! Aguarde o Administrador ativar o seu acesso na aba Policiais.", "success");
-            setTimeout(() => switchAuthMode("loginForm"), 2200);
+          const regName = $("regName").value.trim().toUpperCase();
+          const regEmail = $("regEmail").value.trim().toLowerCase();
+          const pass = $("regPass").value;
+          const confirmPass = $("regPassConfirm").value;
+
+          if (!isPmEmail(regEmail)) {
+            throw new Error("O cadastro aceita apenas e-mail institucional @policiamilitar.sp.gov.br.");
           }
+          if (pass.length < 6) {
+            throw new Error("A senha deve ter pelo menos 6 caracteres.");
+          }
+          if (pass !== confirmPass) {
+            throw new Error("A confirmação de senha não confere.");
+          }
+
+          $("regName").value = regName;
+          await apiCall("register", {
+            name: regName,
+            re: $("regRe").value.trim(),
+            email: regEmail,
+            password: pass
+          }, { skipAuth: true });
+
+          $("registerForm").reset();
+          showAuthAlert("Cadastro concluído! Aguarde o Administrador ativar o seu acesso na aba Policiais.", "success");
+          setTimeout(() => switchAuthMode("loginForm"), 2200);
         } catch (err) {
           showAuthAlert(err.message, "error");
         } finally {
