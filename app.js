@@ -59,7 +59,9 @@
   }
 
   function formatDateBr(iso) {
-    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || "—";
+    // Data fora do formato esperado vira "—": antes, o texto cru (vindo do
+    // servidor) era interpolado direto no HTML das tabelas.
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "—";
     const [y, m, d] = iso.slice(0, 10).split("-");
     return `${d}/${m}/${y}`;
   }
@@ -91,6 +93,35 @@
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
+  }
+
+  // ===== REGRAS DE ROTEAMENTO RDA x DEJEM/DELEGADA =====
+  // O backend grava o lançamento RDA de equipe DEJEM/DELEGADA em duas abas
+  // (RDA + aba da operação) e só aceita os indicadores de
+  // DEJEM_DELEGADA_RDA_ALLOWED. Os demais campos RDA não existem nesse
+  // roteamento: não podem ser exibidos, exigidos, enviados, nem aparecer
+  // no detalhe/WhatsApp como se tivessem ido para a planilha.
+  // O regex usa (?:\s|$) igual ao backend, para os dois lados concordarem.
+  function isDejemDelegadaTeam(team) {
+    const t = String(team || "").trim();
+    return /^DEJEM(?:\s|$)/i.test(t) || /^DELEGADA(?:\s|$)/i.test(t);
+  }
+
+  function isRdaDejemDelegada(op, team) {
+    return op === "RDA" && isDejemDelegadaTeam(team);
+  }
+
+  function fieldAllowedForLaunch(f, op, team) {
+    if (!isRdaDejemDelegada(op, team)) return true;
+    const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
+    return !allowed || allowed.has(f.id);
+  }
+
+  // Só URLs https:// viram link: um driveUrl "javascript:..." salvo no
+  // servidor executaria ao clicar no selo da planilha.
+  function safeDriveUrl(url) {
+    const u = String(url || "").trim();
+    return /^https:\/\//i.test(u) ? u : "";
   }
 
   let toastTimer = null;
@@ -195,6 +226,19 @@
   function clearSession() {
     state.token = null;
     state.user = null;
+    // Sem isso, trocar de usuário mantinha lançamentos/policiais/planilhas
+    // do usuário anterior em memória (refreshAllData não recarrega essas
+    // listas para não-admin).
+    state.launches = [];
+    state.officers = [];
+    state.dailySheets = [];
+    state.monthConfig = { folderId: "", templateId: CFG.TEMPLATE_SPREADSHEET_ID || "" };
+    state.editingLaunch = null;
+    state.formValues = {};
+    state.formBos = [];
+    state.expandedActivities.clear();
+    state.collapsedSections.clear();
+    state.resetPending = false;
     try { localStorage.removeItem(LS_SESSION); } catch (e) {}
   }
 
@@ -382,7 +426,8 @@
   function driveBadgeHtml(item) {
     if (item.deleted) return `<span class="pill-badge red">Excluído</span>`;
     if (item.driveStatus === "CONCLUIDO" || item.driveStatus === "SINCRONIZADO") {
-      if (item.driveUrl) return `<a href="${esc(item.driveUrl)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
+      const url = safeDriveUrl(item.driveUrl);
+      if (url) return `<a href="${esc(url)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
       return `<span class="pill-badge green">Modelo preenchido</span>`;
     }
     if (item.driveStatus === "ERRO") return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
@@ -677,8 +722,8 @@
   function applyTeamShiftRules() {
     const team = $("fTeam").value;
     const op = $("fOperation").value;
-    const isDejemTeam = /^DEJEM\b/i.test(team);
-    const isDelegadaTeam = /^DELEGADA\b/i.test(team);
+    const isDejemTeam = /^DEJEM(?:\s|$)/i.test(team);
+    const isDelegadaTeam = /^DELEGADA(?:\s|$)/i.test(team);
 
     if (isDejemTeam || isDelegadaTeam) {
       if (/noturn/i.test(team)) $("fShift").value = "Noturno";
@@ -722,21 +767,26 @@
 
   function renderMetricSections() {
     const op = $("fOperation").value || "RDA";
+    const team = $("fTeam").value || "";
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const q = norm($("metricSearch").value);
 
     recalcFormTotals();
 
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
+    const dejemHint = isRdaDejemDelegada(op, team)
+      ? ` Para equipe DEJEM/DELEGADA, só aparecem os indicadores que a planilha diária recebe nesse roteamento.`
+      : "";
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.${dejemHint}`;
 
     let totalFilled = 0;
     const html = cfg.sections.map(sec => {
       const secKey = `${op}::${sec.title}`;
-      const matchingFields = sec.fields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
+      const visibleFields = sec.fields.filter(f => fieldAllowedForLaunch(f, op, team));
+      const matchingFields = visibleFields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
       if (q && !matchingFields.length) return "";
 
       let secFilled = 0;
-      sec.fields.forEach(f => {
+      visibleFields.forEach(f => {
         if (!f.lockedInRda && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") {
           secFilled++;
           if (!f.autoTotal) totalFilled++;
@@ -781,7 +831,7 @@
         <div class="form-section-box">
           <button class="form-section-head" type="button" data-toggle-sec="${esc(secKey)}">
             <span>${isCollapsed ? "▸" : "▾"} ${esc(sec.title)}</span>
-            <span class="pill-badge">${secFilled} / ${sec.fields.length}</span>
+            <span class="pill-badge">${secFilled} / ${visibleFields.length}</span>
           </button>
           ${bodyHtml}
         </div>
@@ -818,9 +868,10 @@
 
   function collectCleanValues(op) {
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const team = $("fTeam").value || "";
     const allowed = new Set();
     cfg.sections.forEach(s => s.fields.forEach(f => {
-      if (!f.lockedInRda && !f.autoTotal) allowed.add(f.id);
+      if (!f.lockedInRda && !f.autoTotal && fieldAllowedForLaunch(f, op, team)) allowed.add(f.id);
     }));
     const clean = {};
     allowed.forEach(id => {
@@ -859,7 +910,10 @@
     if (op === "RDA") {
       const missing = [];
       cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (f.requiredInRda) {
+        // Antes, r8 e r53 eram exigidos até de equipe DEJEM/DELEGADA e depois
+        // descartados pelo backend: o usuário era obrigado a preencher dado
+        // que nunca chegava à planilha.
+        if (f.requiredInRda && fieldAllowedForLaunch(f, op, team)) {
           const val = state.formValues[f.id];
           if (val === undefined || val === "") missing.push(f.label);
         }
@@ -892,6 +946,7 @@
     cfg.sections.forEach(sec => {
       const secLines = [];
       sec.fields.forEach(f => {
+        if (!fieldAllowedForLaunch(f, op, item.team)) return;
         const v = f.autoTotal
           ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
           : num(vals[f.id]);
@@ -966,6 +1021,7 @@
 
     const filledHtml = cfg.sections.map(sec => {
       const rows = sec.fields.map(f => {
+        if (!fieldAllowedForLaunch(f, item.operation, item.team)) return "";
         const v = f.autoTotal
           ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
           : num(vals[f.id]);
@@ -1126,8 +1182,9 @@
           ? `<span class="pill-badge red">${d.errorCount} erro(s)</span>`
           : `<span class="pill-badge green">Organizado</span>`;
 
-      const linkHtml = d.spreadsheetUrl
-        ? `<a href="${esc(d.spreadsheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
+      const sheetUrl = safeDriveUrl(d.spreadsheetUrl);
+      const linkHtml = sheetUrl
+        ? `<a href="${esc(sheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
         : `<span class="page-sub">Aguardando criação na pasta do mês</span>`;
 
       return `
@@ -1206,10 +1263,14 @@
       });
       const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = url;
       a.download = `RDA_2CIA_${date || state.month}.csv`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
   }
 
@@ -1290,6 +1351,11 @@
             newPassword: $("resetNewPass").value
           }, { skipAuth: true });
           showAuthAlert("Senha redefinida com sucesso! Faça login com a nova senha.", "success");
+          state.resetPending = false;
+          $("resetStep2").classList.add("hidden");
+          $("btnResetSubmit").textContent = "Enviar código por e-mail";
+          $("resetCode").value = "";
+          $("resetNewPass").value = "";
           setTimeout(() => switchAuthMode("loginForm"), 1400);
         }
       } catch (err) {
@@ -1330,8 +1396,15 @@
     const backdropEl = $("sidebarBackdrop");
     if (backdropEl) backdropEl.onclick = closeSidebar;
 
-    $("btnLogout").onclick = () => { clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
-    $("btnSwitchUser").onclick = () => { clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
+    async function logoutUser(message) {
+      // Antes, sair só apagava o token do navegador: o token continuava
+      // válido no servidor por até 30 dias. Agora ele é invalidado lá.
+      try { await apiCall("logout", {}); } catch (_) {}
+      clearSession();
+      showAuthScreen(message, "info");
+    }
+    $("btnLogout").onclick = () => logoutUser("Você saiu do sistema.");
+    $("btnSwitchUser").onclick = () => logoutUser("Entre com o usuário desejado.");
     // CORRIGIDO: se mustChangePassword, promove para forced
     $("userProfileBtn").onclick = () => openChangePasswordModal(!!(state.user && state.user.mustChangePassword));
 
@@ -1434,7 +1507,10 @@
     });
 
     // Formulário de lançamento
-    $("fTeam").onchange = () => { applyTeamShiftRules(); saveDraft(); };
+    // Re-renderiza as secoes: a lista de campos exibidos depende da equipe
+    // (roteamento RDA x DEJEM/DELEGADA). Antes, trocar de equipe nao
+    // atualizava os campos visiveis.
+    $("fTeam").onchange = () => { renderLaunchFormView(); saveDraft(); };
     $("fOperation").onchange = () => {
       if (!state.editingLaunch) {
         state.formValues = {};
@@ -1457,10 +1533,11 @@
       state.formValues[id] = inp.value;
       recalcFormTotals();
       const op = $("fOperation").value;
+      const team = $("fTeam").value || "";
       const cfg = SCHEMA.ATIVIDADES[op];
       let filled = 0;
       cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (!f.lockedInRda && !f.autoTotal && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
+        if (!f.lockedInRda && !f.autoTotal && fieldAllowedForLaunch(f, op, team) && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
       }));
       $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
       saveDraft();
@@ -1502,10 +1579,16 @@
 
     $("btnClearDraft").onclick = () => {
       if (!confirm("Limpar todos os valores preenchidos neste formulário?")) return;
+      // Antes, só os indicadores eram limpos: data, equipe, turno, local,
+      // horário e OS ficavam, e em modo edição o envio seguinte sobrescrevia
+      // o lançamento antigo com valores zerados. Agora volta ao formulário
+      // de novo lançamento, limpo por completo.
+      clearDraftForCurrentOp();
+      startNewLaunch();
+      clearDraftForCurrentOp();
       state.formValues = {};
       state.formBos = [];
       $("fNotes").value = "";
-      clearDraftForCurrentOp();
       renderLaunchFormView();
       toast("Campos limpos.");
     };
@@ -1545,7 +1628,7 @@
 
       const op = $("fOperation").value;
       const team = $("fTeam").value;
-      const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
+      const isDejemOrDelegadaRda = isRdaDejemDelegada(op, team);
 
       const btn = $("btnSubmitLaunch");
       btn.disabled = true;
@@ -1737,6 +1820,12 @@
 
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
+    if (!SCHEMA) {
+      // Sem schema.js nada funciona, mas antes o app caía silenciosamente
+      // numa tela de login que nunca logava.
+      showAuthScreen("Erro ao carregar o schema.js. Recarregue a página ou verifique se todos os arquivos foram publicados juntos.", "error");
+      return;
+    }
     bindEvents();
     if (!getWebappUrl()) {
       setConnStatus("warn", "Web App não configurado");
