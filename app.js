@@ -1,1861 +1,849 @@
-(() => {
-  "use strict";
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RDA - 2ª CIA | 1º BPTran</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
 
-  const CFG = window.RDA_CONFIG || {};
-  const SCHEMA = window.RDA_SCHEMA;
-
-  const LS_SESSION = "rda2cia_session_v1";
-  const LS_WEBAPP = "rda2cia_webapp_url";
-  const LS_DRAFT_PREFIX = "rda2cia_draft_v1_";
-
-  const MONTH_NAMES = [
-    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
-    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
-  ];
-
-  const state = {
-    token: null,
-    user: null,
-    month: currentYearMonth(),
-    view: "resumo-mensal",
-    launches: [],
-    officers: [],
-    dailySheets: [],
-    monthConfig: { folderId: "", templateId: CFG.TEMPLATE_SPREADSHEET_ID || "" },
-    editingLaunch: null,
-    formValues: {},
-    formBos: [],
-    expandedActivities: new Set(),
-    collapsedSections: new Set(),
-    resetPending: false,
-    registerPending: false
-  };
-
-  // ===== UTILITÁRIOS =====
-  function $(id) {
-    return document.getElementById(id);
-  }
-
-  function currentYearMonth() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  }
-
-  function todayIso() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }
-
-  function daysInMonth(ym) {
-    const [y, m] = (ym || currentYearMonth()).split("-").map(Number);
-    return new Date(y, m, 0).getDate();
-  }
-
-  function formatMonthLabel(ym) {
-    const [y, m] = (ym || "").split("-").map(Number);
-    if (!y || !m) return ym || "—";
-    return `${MONTH_NAMES[m - 1]} de ${y}`;
-  }
-
-  function formatDateBr(iso) {
-    // Data fora do formato esperado vira "—": antes, o texto cru (vindo do
-    // servidor) era interpolado direto no HTML das tabelas.
-    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "—";
-    const [y, m, d] = iso.slice(0, 10).split("-");
-    return `${d}/${m}/${y}`;
-  }
-
-  function formatDateTimeBr(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
-    return d.toLocaleString("pt-BR", {
-      day: "2-digit", month: "2-digit", year: "numeric",
-      hour: "2-digit", minute: "2-digit"
-    });
-  }
-
-  function formatInt(n) {
-    return Number(n || 0).toLocaleString("pt-BR");
-  }
-
-  function esc(str) {
-    return String(str == null ? "" : str)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
-  }
-
-  function norm(s) {
-    return String(s == null ? "" : s)
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
-  }
-
-  // ===== REGRAS DE ROTEAMENTO RDA x DEJEM/DELEGADA =====
-  // O backend grava o lançamento RDA de equipe DEJEM/DELEGADA em duas abas
-  // (RDA + aba da operação) e só aceita os indicadores de
-  // DEJEM_DELEGADA_RDA_ALLOWED. Os demais campos RDA não existem nesse
-  // roteamento: não podem ser exibidos, exigidos, enviados, nem aparecer
-  // no detalhe/WhatsApp como se tivessem ido para a planilha.
-  // O regex usa (?:\s|$) igual ao backend, para os dois lados concordarem.
-  function isDejemDelegadaTeam(team) {
-    const t = String(team || "").trim();
-    return /^DEJEM(?:\s|$)/i.test(t) || /^DELEGADA(?:\s|$)/i.test(t);
-  }
-
-  function isRdaDejemDelegada(op, team) {
-    return op === "RDA" && isDejemDelegadaTeam(team);
-  }
-
-  function fieldAllowedForLaunch(f, op, team) {
-    if (!isRdaDejemDelegada(op, team)) return true;
-    const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
-    return !allowed || allowed.has(f.id);
-  }
-
-  // Só URLs https:// viram link: um driveUrl "javascript:..." salvo no
-  // servidor executaria ao clicar no selo da planilha.
-  function safeDriveUrl(url) {
-    const u = String(url || "").trim();
-    return /^https:\/\//i.test(u) ? u : "";
-  }
-
-  let toastTimer = null;
-  function toast(msg) {
-    const el = $("toast");
-    el.textContent = msg;
-    el.classList.remove("hidden");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 3400);
-  }
-
-  function getWebappUrl() {
-    return (localStorage.getItem(LS_WEBAPP) || CFG.WEBAPP_URL || "").trim();
-  }
-
-  function setConnStatus(mode, text) {
-    const dot = $("connDot");
-    const label = $("connLabel");
-    if (!dot || !label) return;
-    dot.className = "status-dot " + (mode === "ok" ? "" : mode === "err" ? "err" : "warn");
-    label.textContent = text;
-  }
-
-  // ===== CHAMADA À API APPS SCRIPT (CORS-SAFE TEXT/PLAIN POST) =====
-  async function apiCall(action, payload = {}, opts = {}) {
-    const url = getWebappUrl();
-    if (!url) {
-      throw new Error("URL do Web App não configurada. Clique em 'Configurar conexão' ou preencha config.js.");
-    }
-
-    const body = JSON.stringify({
-      action,
-      token: opts.skipAuth ? undefined : state.token,
-      ...payload
-    });
-
-    let res;
-    try {
-      res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body
-      });
-    } catch (err) {
-      setConnStatus("err", "Falha de conexão");
-      throw new Error("Não foi possível conectar ao Google Apps Script. Verifique a internet e a URL de implantação.");
-    }
-
-    let data;
-    try {
-      data = await res.json();
-    } catch (err) {
-      throw new Error("Resposta inválida do servidor Apps Script. Confirme se a implantação está publicada como 'Qualquer pessoa'.");
-    }
-
-    if (!data || !data.ok) {
-      if (data && data.code === "unauthorized" && !opts.skipAuth) {
-        clearSession();
-        showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
-      }
-      throw new Error((data && (data.erro || data.error || data.message)) || "Erro ao processar solicitação.");
-    }
-
-    setConnStatus("ok", "Sheets conectado");
-    return data;
-  }
-
-  // ===== SESSÃO E AUTENTICAÇÃO =====
-  function saveSession(token, user) {
-    state.token = token;
-    state.user = user;
-    try {
-      localStorage.setItem(LS_SESSION, JSON.stringify({ token, user }));
-    } catch (e) {}
-  }
-
-  function loadSession() {
-    try {
-      const raw = localStorage.getItem(LS_SESSION);
-      if (!raw) return false;
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.token && parsed.user) {
-        state.token = parsed.token;
-        state.user = parsed.user;
-        return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  function clearSession() {
-    state.token = null;
-    state.user = null;
-    // Sem isso, trocar de usuário mantinha lançamentos/policiais/planilhas
-    // do usuário anterior em memória (refreshAllData não recarrega essas
-    // listas para não-admin).
-    state.launches = [];
-    state.officers = [];
-    state.dailySheets = [];
-    state.monthConfig = { folderId: "", templateId: CFG.TEMPLATE_SPREADSHEET_ID || "" };
-    state.editingLaunch = null;
-    state.formValues = {};
-    state.formBos = [];
-    state.expandedActivities.clear();
-    state.collapsedSections.clear();
-    state.resetPending = false;
-    try { localStorage.removeItem(LS_SESSION); } catch (e) {}
-  }
-
-  function isAdmin() {
-    return state.user && state.user.role === "Administrador";
-  }
-
-  function showAuthAlert(msg, type = "error") {
-    const box = $("authAlert");
-    if (!msg) {
-      box.classList.add("hidden");
-      box.textContent = "";
-      return;
-    }
-    box.className = `auth-alert ${type}`;
-    box.textContent = msg;
-    box.classList.remove("hidden");
-  }
-
-  function switchAuthMode(mode) {
-    ["loginForm", "resetForm", "registerForm"].forEach(id => $(id).classList.add("hidden"));
-    $(mode).classList.remove("hidden");
-    showAuthAlert("");
-  }
-
-  function showAuthScreen(message, type = "info") {
-    $("appShell").classList.add("hidden");
-    $("authScreen").classList.remove("hidden");
-    switchAuthMode("loginForm");
-    if (message) showAuthAlert(message, type);
-  }
-
-  const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
-
-  async function enterApp() {
-    $("authScreen").classList.add("hidden");
-    $("appShell").classList.remove("hidden");
-    renderUserHeader();
-    applyRoleVisibility();
-    populateFilterSelects();
-    $("globalMonthPicker").value = state.month;
-
-    if (isAdmin()) {
-      setView("resumo-mensal");
-    } else {
-      startNewLaunch();
-    }
-
-    await refreshAllData();
-    if (state.user && state.user.mustChangePassword) {
-      openChangePasswordModal(true);
-    }
-  }
-
-  function renderUserHeader() {
-    if (!state.user) return;
-    const name = state.user.name || "Policial";
-    $("userAvatar").textContent = name.trim().charAt(0).toUpperCase() || "P";
-    $("userDisplayName").textContent = name;
-    $("userDisplaySub").textContent = `${state.user.re} · ${state.user.role}`;
-    $("bannerUserName").textContent = `Você está lançando como ${name}`;
-    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.team}`;
-  }
-
-  function applyRoleVisibility() {
-    const admin = isAdmin();
-    document.querySelectorAll(".admin-only").forEach(el => {
-      el.classList.toggle("hidden", !admin);
-    });
-    if (!admin && ADMIN_VIEWS.has(state.view)) {
-      startNewLaunch();
-    }
-  }
-
-  // ===== CARREGAMENTO DE DADOS =====
-  async function refreshAllData() {
-    try {
-      const promises = [
-        apiCall("listLaunches", { month: state.month })
-      ];
-      if (isAdmin()) {
-        promises.push(apiCall("listDailySheets", { month: state.month }));
-        promises.push(apiCall("listOfficers"));
-      }
-      const [launchRes, sheetRes, offRes] = await Promise.all(promises);
-      state.launches = launchRes.launches || [];
-      if (sheetRes) {
-        state.dailySheets = sheetRes.days || [];
-        if (sheetRes.config) state.monthConfig = sheetRes.config;
-      }
-      if (offRes && offRes.officers) state.officers = offRes.officers;
-
-      renderCurrentView();
-    } catch (err) {
-      toast(err.message);
-    }
-  }
-
-  // ===== NAVEGAÇÃO =====
-  function setView(viewName) {
-    if (ADMIN_VIEWS.has(viewName) && !isAdmin()) {
-      toast("Acesso restrito ao Administrador.");
-      return;
-    }
-    state.view = viewName;
-    document.querySelectorAll(".view-panel").forEach(el => {
-      el.classList.toggle("hidden", el.id !== `view-${viewName}`);
-    });
-    document.querySelectorAll(".nav-item").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.view === viewName);
-    });
-    $("sidebar").classList.remove("open");
-    renderCurrentView();
-  }
-
-  function renderCurrentView() {
-    if (state.view === "resumo-mensal") renderResumoMensal();
-    else if (state.view === "resumo-geral") renderResumoGeral();
-    else if (state.view === "novo-lancamento") renderLaunchFormView();
-    else if (state.view === "lancamentos") renderLancamentos();
-    else if (state.view === "policiais") renderOfficers();
-    else if (state.view === "planilhas") renderPlanilhas();
-  }
-
-  // ===== CÁLCULOS DE MÉTRICAS =====
-  function num(v) {
-    const n = Number(v);
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  }
-
-  function computeLaunchKpis(item) {
-    const v = item.values || {};
-    const autuacoes = num(v.r51) + num(v.r52) + num(v.r53) + num(v.r54);
-    const veicFisc = ["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45"].reduce((s, k) => s + num(v[k]), 0);
-    const veicRem = ["r30", "r31", "r32", "r33", "r34", "r35"].reduce((s, k) => s + num(v[k]), 0);
-    const ocorrencias = num(v.r8);
-    const efetivo = num(v.r15);
-    const viaturas = num(v.r16) + num(v.r17);
-    return { autuacoes, veicFisc, veicRem, ocorrencias, efetivo, viaturas };
-  }
-
-  function filterLaunches({ team, activity, date, search, includeDeleted }) {
-    const q = norm(search);
-    const myRe = !isAdmin() && state.user ? norm(state.user.re) : "";
-    return state.launches.filter(item => {
-      if (myRe && norm(item.responsavelRe) !== myRe) return false;
-      if (!includeDeleted && item.deleted) return false;
-      if (team && team !== "ALL" && item.team !== team) return false;
-      if (activity && activity !== "ALL" && item.operation !== activity) return false;
-      if (date && item.date !== date) return false;
-      if (q) {
-        const hay = norm(`${item.responsavelNome} ${item.responsavelRe} ${item.team} ${item.operation} ${item.location} ${item.area} ${item.notes}`);
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }
-
-  function populateFilterSelects() {
-    const teamSelects = ["rmFilterTeam", "rgFilterTeam", "lcFilterTeam"];
-    teamSelects.forEach(id => {
-      const sel = $(id);
-      const prev = sel.value || "ALL";
-      sel.innerHTML = `<option value="ALL">Todas as equipes</option>` +
-        SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
-      sel.value = prev;
-    });
-
-    const actSelects = ["rmFilterActivity", "lcFilterActivity"];
-    actSelects.forEach(id => {
-      const sel = $(id);
-      const prev = sel.value || "ALL";
-      sel.innerHTML = `<option value="ALL">Todas as atividades</option>` +
-        SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
-      sel.value = prev;
-    });
-
-    // Selects do formulário de lançamento e cadastro
-    $("fTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
-    $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
-      SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
-    $("fOperation").innerHTML = SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
-    $("ofTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
-  }
-
-  function driveBadgeHtml(item) {
-    if (item.deleted) return `<span class="pill-badge red">Excluído</span>`;
-    if (item.driveStatus === "CONCLUIDO" || item.driveStatus === "SINCRONIZADO") {
-      const url = safeDriveUrl(item.driveUrl);
-      if (url) {
-        return `<a href="${esc(url)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
-      }
-      return `<span class="pill-badge green">Modelo preenchido</span>`;
-    }
-    if (item.driveStatus === "ERRO") {
-      return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
-    }
-    return `<span class="pill-badge amber">Pendente</span>`;
-  }
-
-  // ===== VIEW 1: RESUMO MENSAL =====
-  function renderResumoMensal() {
-    const team = $("rmFilterTeam").value || "ALL";
-    const activity = $("rmFilterActivity").value || "ALL";
-    const date = $("rmFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
-
-    const teamTxt = team === "ALL" ? "Todas as equipes" : team;
-    $("rmSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}`;
-
-    let totalAut = 0, totalFisc = 0, totalOcor = 0, totalRem = 0, totalEf = 0, totalVtr = 0;
-    const daysActive = new Set();
-    const daysCount = daysInMonth(state.month);
-    const byDay = Array.from({ length: daysCount }, () => 0);
-
-    filtered.forEach(item => {
-      const k = computeLaunchKpis(item);
-      totalAut += k.autuacoes;
-      totalFisc += k.veicFisc;
-      totalOcor += k.ocorrencias;
-      totalRem += k.veicRem;
-      totalEf += k.efetivo;
-      totalVtr += k.viaturas;
-      if (item.date && item.date.startsWith(state.month)) {
-        daysActive.add(item.date);
-        const dayNum = parseInt(item.date.slice(8, 10), 10);
-        if (dayNum >= 1 && dayNum <= daysCount) byDay[dayNum - 1] += k.autuacoes;
-      }
-    });
-
-    $("kpiAutuacoes").textContent = formatInt(totalAut);
-    $("kpiVeicFisc").textContent = formatInt(totalFisc);
-    $("kpiOcorrencias").textContent = formatInt(totalOcor);
-    $("kpiVeicRem").textContent = formatInt(totalRem);
-
-    $("statLancamentos").textContent = formatInt(filtered.length);
-    $("statDias").textContent = `${daysActive.size} / ${daysCount}`;
-    $("statEfetivo").textContent = formatInt(totalEf);
-    $("statViaturas").textContent = formatInt(totalVtr);
-    $("chartDaysPill").textContent = `${daysCount} dias`;
-
-    renderDailyChart(byDay, daysCount);
-    renderLaunchTableRows($("rmRecentBody"), filtered.slice(0, 8), "Nenhum lançamento encontrado no período.");
-  }
-
-  function renderDailyChart(byDay, daysCount) {
-    const maxVal = Math.max(0, ...byDay);
-    const chartEl = $("dailyChart");
-    const axisLabels = [1, 5, 10, 15, 20, 25, daysCount];
-
-    let html = `
-      <div class="chart-yaxis">
-        <span>${formatInt(maxVal)}</span>
-        <span>0</span>
+  <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon brand-icon-dark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="authUnitTitle">RDA · 2ª CIA</h1>
+          <p id="authUnitSub">1º BPTRAN · TRÂNSITO</p>
+        </div>
       </div>
-    `;
 
-    byDay.forEach((val, idx) => {
-      const day = idx + 1;
-      const pct = maxVal > 0 ? Math.max(3, Math.round((val / maxVal) * 100)) : 0;
-      const showLabel = axisLabels.includes(day) ? String(day).padStart(2, "0") : "";
-      html += `
-        <div class="chart-bar-col">
-          <div class="chart-tooltip">Dia ${String(day).padStart(2, "0")}: ${formatInt(val)} autuações</div>
-          <div class="chart-bar ${val === 0 ? "zero" : ""}" style="height:${val === 0 ? 2 : pct}%;"></div>
-          ${showLabel ? `<span class="chart-xlabel">${showLabel}</span>` : ""}
+      <div id="authAlert" class="auth-alert hidden"></div>
+
+      <!-- FORMULÁRIO LOGIN -->
+      <form id="loginForm">
+        <p class="auth-subtitle">Acesse com sua identificação funcional (RE) e senha cadastrada.</p>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="loginRe">Identificação funcional (RE)</label>
+          <input id="loginRe" class="input" type="text" autocomplete="username" placeholder="Ex.: 151117-3" required />
         </div>
-      `;
-    });
-
-    chartEl.innerHTML = html;
-  }
-
-  function renderLaunchTableRows(tbody, list, emptyMsg) {
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${esc(emptyMsg)}</div></td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(item => {
-      const k = computeLaunchKpis(item);
-      const metaSub = `${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
-      const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
-      return `
-        <tr>
-          <td>
-            <div class="cell-main">${formatDateBr(item.date)}</div>
-            <div class="cell-sub">${esc(metaSub)}</div>
-          </td>
-          <td>${esc(item.team)}</td>
-          <td>
-            <div class="cell-main">${esc(item.responsavelNome)}</div>
-            <div class="cell-sub">${esc(respSub)}</div>
-          </td>
-          <td><strong>${formatInt(k.autuacoes)}</strong></td>
-          <td>${driveBadgeHtml(item)}</td>
-          <td style="text-align:right;">
-            <button class="link-action" type="button" data-detail-id="${esc(item.id)}">Ver detalhes</button>
-          </td>
-        </tr>
-      `;
-    }).join("");
-  }
-
-  // ===== VIEW 2: RESUMO GERAL =====
-  function renderResumoGeral() {
-    const team = $("rgFilterTeam").value || "ALL";
-    const date = $("rgFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity: "ALL", date, includeDeleted: false });
-
-    const teamTxt = team === "ALL" ? "Todas as equipes" : team;
-    const dateTxt = date ? ` · ${formatDateBr(date)}` : "";
-    $("rgSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}${dateTxt}`;
-
-    const grouped = {};
-    SCHEMA.ACTIVITY_ORDER.forEach(op => {
-      grouped[op] = {
-        count: 0, autuacoes: 0, veicFisc: 0, ocorrencias: 0, veicRem: 0, values: {}
-      };
-    });
-
-    filtered.forEach(item => {
-      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSA";
-      const g = grouped[op];
-      const k = computeLaunchKpis(item);
-      g.count += 1;
-      g.autuacoes += k.autuacoes;
-      g.veicFisc += k.veicFisc;
-      g.ocorrencias += k.ocorrencias;
-      g.veicRem += k.veicRem;
-      Object.entries(item.values || {}).forEach(([mid, val]) => {
-        g.values[mid] = (g.values[mid] || 0) + num(val);
-      });
-    });
-
-    $("rgSummaryBody").innerHTML = SCHEMA.ACTIVITY_ORDER.map(op => {
-      const g = grouped[op];
-      const color = SCHEMA.ATIVIDADE_CORES[op] || "#6b7280";
-      return `
-        <tr style="cursor:pointer;" data-expand-op="${esc(op)}">
-          <td>
-            <span class="act-dot" style="background:${color};"></span>
-            <strong>${esc(op)}</strong>
-          </td>
-          <td>${formatInt(g.count)}</td>
-          <td>${formatInt(g.autuacoes)}</td>
-          <td>${formatInt(g.veicFisc)}</td>
-          <td>${formatInt(g.ocorrencias)}</td>
-          <td>${formatInt(g.veicRem)}</td>
-        </tr>
-      `;
-    }).join("");
-
-    $("rgActivityCards").innerHTML = SCHEMA.ACTIVITY_ORDER.map(op => {
-      const g = grouped[op];
-      const cfg = SCHEMA.ATIVIDADES[op];
-      const color = cfg.color || "#6b7280";
-      const isOpen = state.expandedActivities.has(op);
-
-      let bodyHtml = "";
-      if (isOpen) {
-        bodyHtml = `<div class="activity-acc-body">` + cfg.sections.map(sec => {
-          const rows = sec.fields.map(f => {
-            const val = f.autoTotal
-              ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(g.values[pid]), 0)
-              : num(g.values[f.id]);
-            const label = f.sheetLabel || f.label;
-            return `<div class="ind-row"><span>${esc(label)}</span><strong>${formatInt(val)}</strong></div>`;
-          }).join("");
-          return `<div class="ind-section-title">${esc(sec.title)}</div>${rows}`;
-        }).join("") + `</div>`;
-      }
-
-      return `
-        <div id="acc-${esc(op.replace(/\W+/g, "_"))}" class="activity-acc-card" style="border-left-color:${color};">
-          <button class="activity-acc-head" type="button" data-toggle-op="${esc(op)}">
-            <div class="activity-acc-title">
-              <span class="act-dot" style="background:${color};margin-right:0;"></span>
-              <span>${esc(op)}</span>
-            </div>
-            <div class="activity-acc-meta">${formatInt(g.count)} ${g.count === 1 ? "lançamento" : "lançamentos"}</div>
-          </button>
-          ${bodyHtml}
+        <div class="field-group" style="margin-bottom: 16px;">
+          <label class="field-label" for="loginPass">Senha</label>
+          <input id="loginPass" class="input" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
         </div>
-      `;
-    }).join("");
-  }
+        <button id="btnLogin" class="btn btn-primary" type="submit" style="width:100%;">Entrar no sistema</button>
 
-  // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
-  function startNewLaunch() {
-    state.editingLaunch = null;
-    state.formValues = {};
-    state.formBos = [];
-    $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
-    $("nlTitle").textContent = "Novo lançamento";
-    $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
-    $("btnCancelEdit").classList.add("hidden");
-    $("fOperation").disabled = false;
-
-    $("fDate").value = todayIso();
-    $("fTeam").value = (state.user && SCHEMA.EQUIPES.includes(state.user.team)) ? state.user.team : "ADM";
-    $("fOperation").value = "RDA";
-    $("fShift").value = "";
-    $("fStartTime").value = "";
-    $("fEndTime").value = "";
-    $("fLocation").value = "";
-    $("fArea").value = CFG.DEFAULT_AREA || "1º BPTran / 2ª Cia";
-    $("fOsNumber").value = "";
-    $("fNotes").value = "";
-    $("metricSearch").value = "";
-
-    loadDraftForCurrentOp();
-    setView("novo-lancamento");
-  }
-
-  function startEditLaunch(launch) {
-    state.editingLaunch = launch;
-    state.formValues = { ...(launch.values || {}) };
-    state.formBos = (launch.bo || []).map(b => ({ ...b }));
-
-    $("nlEyebrow").textContent = "RETIFICAÇÃO DE ENVIO";
-    $("nlTitle").textContent = `Editar lançamento · ${formatDateBr(launch.date)}`;
-    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} (${launch.team} · ${launch.operation}).`;
-    $("btnCancelEdit").classList.remove("hidden");
-
-    $("fDate").value = launch.date || todayIso();
-    $("fTeam").value = launch.team || "ADM";
-    $("fOperation").value = launch.operation || "RDA";
-    $("fOperation").disabled = true; // preserva chave única no Sheets diário
-    $("fShift").value = launch.shift || "";
-    $("fStartTime").value = launch.startTime || "";
-    $("fEndTime").value = launch.endTime || "";
-    $("fLocation").value = launch.location || "";
-    $("fArea").value = launch.area || "";
-    $("fOsNumber").value = launch.osNumber || "";
-    $("fNotes").value = launch.notes || "";
-    $("metricSearch").value = "";
-
-    setView("novo-lancamento");
-  }
-
-  function draftStorageKey(op) {
-    const re = state.user ? state.user.re : "anon";
-    return `${LS_DRAFT_PREFIX}${re}_${op}`;
-  }
-
-  function saveDraft() {
-    if (state.editingLaunch || state.view !== "novo-lancamento") return;
-    const op = $("fOperation").value || "RDA";
-    try {
-      localStorage.setItem(draftStorageKey(op), JSON.stringify({
-        date: $("fDate").value,
-        team: $("fTeam").value,
-        shift: $("fShift").value,
-        startTime: $("fStartTime").value,
-        endTime: $("fEndTime").value,
-        location: $("fLocation").value,
-        area: $("fArea").value,
-        osNumber: $("fOsNumber").value,
-        notes: $("fNotes").value,
-        values: state.formValues,
-        bo: state.formBos
-      }));
-    } catch (e) {}
-  }
-
-  function loadDraftForCurrentOp() {
-    if (state.editingLaunch) return;
-    const op = $("fOperation").value || "RDA";
-    try {
-      const raw = localStorage.getItem(draftStorageKey(op));
-      if (!raw) return;
-      const d = JSON.parse(raw);
-      if (d.date) $("fDate").value = d.date;
-      if (d.team) $("fTeam").value = d.team;
-      if (d.shift) $("fShift").value = d.shift;
-      if (d.startTime) $("fStartTime").value = d.startTime;
-      if (d.endTime) $("fEndTime").value = d.endTime;
-      if (d.location) $("fLocation").value = d.location;
-      if (d.area) $("fArea").value = d.area;
-      if (d.osNumber) $("fOsNumber").value = d.osNumber;
-      if (d.notes) $("fNotes").value = d.notes;
-      state.formValues = d.values || {};
-      state.formBos = Array.isArray(d.bo) ? d.bo : [];
-    } catch (e) {}
-  }
-
-  function clearDraftForCurrentOp() {
-    const op = $("fOperation").value || "RDA";
-    try { localStorage.removeItem(draftStorageKey(op)); } catch (e) {}
-  }
-
-  function applyTeamShiftRules() {
-    const team = $("fTeam").value;
-    const op = $("fOperation").value;
-    const isDejemTeam = /^DEJEM(?:\s|$)/i.test(team);
-    const isDelegadaTeam = /^DELEGADA(?:\s|$)/i.test(team);
-
-    // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
-    if (isDejemTeam || isDelegadaTeam) {
-      if (/noturn/i.test(team)) $("fShift").value = "Noturno";
-      else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
-      else if (/matut/i.test(team)) $("fShift").value = "Matutino";
-    }
-
-    const showRouting = op === "RDA" && (isDejemTeam || isDelegadaTeam);
-    $("routingHint").classList.toggle("hidden", !showRouting);
-
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    $("osNumberWrap").classList.toggle("hidden", !cfg.hasOsNumber);
-    // Nas operações, estes campos preenchem o cabeçalho da coluna na planilha diária
-    const precisaCabecalho = op !== "RDA" && !cfg.requiresShift3;
-    document.querySelectorAll("[data-req-op]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho));
-    document.querySelectorAll("[data-req-loc]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho || !!cfg.hasOsNumber));
-    $("btnAddBo").classList.toggle("hidden", !cfg.supportsBo);
-    if (!cfg.supportsBo) state.formBos = [];
-  }
-
-  function recalcFormTotals() {
-    Object.entries(SCHEMA.TOTAIS).forEach(([totalId, partIds]) => {
-      const sum = partIds.reduce((acc, pid) => acc + num(state.formValues[pid]), 0);
-      state.formValues[totalId] = sum;
-      const inp = document.querySelector(`[data-metric-id="${totalId}"]`);
-      if (inp) inp.value = sum > 0 ? String(sum) : "0";
-    });
-  }
-
-  function renderLaunchFormView() {
-    if (!isAdmin()) {
-      $("fDate").max = todayIso();
-    } else {
-      $("fDate").removeAttribute("max");
-    }
-
-    applyTeamShiftRules();
-    renderMetricSections();
-    renderBoRows();
-  }
-
-  function renderMetricSections() {
-    const op = $("fOperation").value || "RDA";
-    const team = $("fTeam").value || "";
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const q = norm($("metricSearch").value);
-
-    recalcFormTotals();
-
-    const dejemHint = isRdaDejemDelegada(op, team)
-      ? ` Para equipe DEJEM/DELEGADA, só aparecem os indicadores que a planilha diária recebe nesse roteamento.`
-      : "";
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.${dejemHint}`;
-
-    let totalFilled = 0;
-    const html = cfg.sections.map((sec, idx) => {
-      const secKey = `${op}::${sec.title}`;
-      const visibleFields = sec.fields.filter(f => fieldAllowedForLaunch(f, op, team));
-      const matchingFields = visibleFields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
-      if (q && !matchingFields.length) return "";
-
-      let secFilled = 0;
-      visibleFields.forEach(f => {
-        if (!f.lockedInRda && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") {
-          secFilled++;
-          if (!f.autoTotal) totalFilled++;
-        }
-      });
-
-      const isCollapsed = !q && state.collapsedSections.has(secKey);
-      const bodyHtml = isCollapsed ? "" : `
-        <div class="form-section-grid">
-          ${matchingFields.map(f => {
-            const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
-            const isLocked = !!f.lockedInRda || !!f.autoTotal;
-            const reqStar = (op === "RDA" && f.requiredInRda) ? `<span class="req-star">*</span>` : "";
-            const subNote = f.lockedInRda
-              ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
-              : f.autoTotal
-                ? `<div class="metric-item-sub">Calculado automaticamente</div>`
-                : "";
-            return `
-              <div class="metric-item ${isLocked ? "locked" : ""}">
-                <div>
-                  <div class="metric-item-label">${esc(f.label)}${reqStar}</div>
-                  ${subNote}
-                </div>
-                <input
-                  class="input metric-num-input"
-                  data-metric-id="${esc(f.id)}"
-                  type="number"
-                  min="0"
-                  step="${f.step || "1"}"
-                  ${isLocked ? "readonly tabindex='-1'" : ""}
-                  placeholder="${f.lockedInRda ? "—" : "0"}"
-                  value="${f.lockedInRda ? "" : esc(val)}"
-                />
-              </div>
-            `;
-          }).join("")}
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnShowReset">Esqueci minha senha</button>
+          <button type="button" class="text-btn" id="btnShowConfig">Configurar conexão</button>
+          <button type="button" class="text-btn" id="btnShowRegister">Cadastrar-se</button>
         </div>
-      `;
+      </form>
 
-      return `
-        <div class="form-section-box">
-          <button class="form-section-head" type="button" data-toggle-sec="${esc(secKey)}">
-            <span>${isCollapsed ? "▸" : "▾"} ${esc(sec.title)}</span>
-            <span class="pill-badge">${secFilled} / ${visibleFields.length}</span>
-          </button>
-          ${bodyHtml}
+      <!-- FORMULÁRIO RECUPERAÇÃO DE SENHA -->
+      <form id="resetForm" class="hidden">
+        <p class="auth-subtitle">Informe sua identificação funcional e e-mail cadastrado para receber o código de recuperação. Se o código não chegar, verifique a caixa de spam ou procure o Administrador.</p>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="resetRe">Identificação funcional (RE)</label>
+          <input id="resetRe" class="input" type="text" placeholder="Ex.: 151117-3" required />
         </div>
-      `;
-    }).join("");
-
-    $("metricSectionsWrap").innerHTML = html || `<div class="empty-state">Nenhum indicador encontrado para "${esc($("metricSearch").value)}".</div>`;
-    $("filledCountBadge").textContent = `${totalFilled} ${totalFilled === 1 ? "campo preenchido" : "campos preenchidos"}`;
-  }
-
-  function renderBoRows() {
-    const op = $("fOperation").value || "RDA";
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const wrap = $("boListWrap");
-    if (!cfg.supportsBo) {
-      wrap.innerHTML = "";
-      return;
-    }
-    if (!state.formBos.length) {
-      wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência registrada para o quadro da 2ª Cia.</p>`;
-      return;
-    }
-    wrap.innerHTML = state.formBos.map((b, i) => `
-      <div class="bo-row" data-bo-index="${i}">
-        <div class="field-group">
-          <label class="field-label">VTR</label>
-          <input class="input" data-bo-field="vehicle" type="text" placeholder="Ex.: T-01215" value="${esc(b.vehicle || "")}" />
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="resetEmail">E-mail cadastrado</label>
+          <input id="resetEmail" class="input" type="email" placeholder="nome@policiamilitar.sp.gov.br" required />
         </div>
-        <div class="field-group">
-          <label class="field-label">Talão</label>
-          <input class="input" data-bo-field="ticket" type="text" placeholder="Ex.: 05359" value="${esc(b.ticket || "")}" />
-        </div>
-        <div class="field-group">
-          <label class="field-label">Natureza / BOPC</label>
-          <input class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12 ou BOPC QR3947" value="${esc(b.nature || "")}" />
-        </div>
-        <div class="field-group">
-          <label class="field-label">DP / Destino</label>
-          <input class="input" data-bo-field="station" type="text" placeholder="Ex.: 89º DP NOC" value="${esc(b.station || "")}" />
-        </div>
-        <button class="btn btn-danger btn-sm" type="button" data-remove-bo="${i}">Remover</button>
-      </div>
-    `).join("");
-  }
-
-  function collectCleanValues(op) {
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const team = $("fTeam").value || "";
-    const allowed = new Set();
-    cfg.sections.forEach(s => s.fields.forEach(f => {
-      if (!f.lockedInRda && !f.autoTotal && fieldAllowedForLaunch(f, op, team)) allowed.add(f.id);
-    }));
-    const clean = {};
-    allowed.forEach(id => {
-      const raw = state.formValues[id];
-      if (raw !== undefined && raw !== "") {
-        const n = Number(raw);
-        if (Number.isFinite(n) && n >= 0) clean[id] = n;
-      }
-    });
-    return clean;
-  }
-
-  function validateLaunchForm() {
-    const date = $("fDate").value;
-    const team = $("fTeam").value;
-    const shift = $("fShift").value;
-    const op = $("fOperation").value;
-
-    if (!date) return "Informe a data de início do serviço.";
-    if (!isAdmin() && date > todayIso()) {
-      return "Somente administradores podem lançar datas futuras.";
-    }
-    if (!team) return "Selecione a equipe / pelotão.";
-    if (!shift) return "Selecione o turno do serviço.";
-
-    const cfg = SCHEMA.ATIVIDADES[op];
-    if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
-      return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
-    }
-
-    if (cfg && op !== "RDA" && !cfg.requiresShift3) {
-      if (cfg.hasOsNumber && !$("fOsNumber").value.trim()) return "Informe o número da Ordem de Serviço.";
-      if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
-      if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
-      if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
-    }
-
-    if (op === "RDA") {
-      const missing = [];
-      cfg.sections.forEach(s => s.fields.forEach(f => {
-        // Antes, r8 e r53 eram exigidos até de equipe DEJEM/DELEGADA e depois
-        // descartados pelo backend: o usuário era obrigado a preencher dado
-        // que nunca chegava à planilha.
-        if (f.requiredInRda && fieldAllowedForLaunch(f, op, team)) {
-          const val = state.formValues[f.id];
-          if (val === undefined || val === "") missing.push(f.label);
-        }
-      }));
-      if (missing.length) {
-        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
-      }
-    }
-
-    return null;
-  }
-
-  function buildWhatsappText(item) {
-    const op = item.operation;
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const vals = item.values || {};
-    const lines = [
-      item.version > 1 ? "RDA DIÁRIO 2ª CIA — RETIFICADO" : "RDA DIÁRIO 2ª CIA",
-      `Data: ${formatDateBr(item.date)}`,
-      `Equipe: ${item.team}`,
-      `Turno: ${item.shift}`,
-      `Atividade: ${op}`,
-      `Responsável: ${item.responsavelNome} (${item.responsavelRe})`
-    ];
-    if (item.startTime || item.endTime) lines.push(`Horário: ${item.startTime || "--:--"} às ${item.endTime || "--:--"}`);
-    if (item.location) lines.push(`Local: ${item.location}`);
-    if (item.area) lines.push(`Área/CPA: ${item.area}`);
-    if (item.osNumber) lines.push(`OS Nº: ${item.osNumber}`);
-
-    cfg.sections.forEach(sec => {
-      const secLines = [];
-      sec.fields.forEach(f => {
-        if (!fieldAllowedForLaunch(f, op, item.team)) return;
-        const v = f.autoTotal
-          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
-          : num(vals[f.id]);
-        if (v > 0) secLines.push(`${f.sheetLabel || f.label}: ${v}`);
-      });
-      if (secLines.length) {
-        lines.push("", sec.title.toUpperCase(), ...secLines);
-      }
-    });
-
-    if (Array.isArray(item.bo) && item.bo.length) {
-      lines.push("", "OCORRÊNCIAS / BOs:");
-      item.bo.forEach(b => {
-        lines.push(`- VTR: ${b.vehicle || "-"} | Talão: ${b.ticket || "-"} | Nat: ${b.nature || "-"} | DP: ${b.station || "-"}`);
-      });
-    }
-    if (item.notes && item.notes.trim()) {
-      lines.push("", "OBSERVAÇÕES:", item.notes.trim());
-    }
-    return lines.join("\n");
-  }
-
-  async function copyToClipboard(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      return ok;
-    }
-  }
-
-  // ===== VIEW 4: LANÇAMENTOS =====
-  function renderLancamentos() {
-    const team = $("lcFilterTeam").value || "ALL";
-    const activity = $("lcFilterActivity").value || "ALL";
-    const date = $("lcFilterDate").value || "";
-    const search = $("lcSearch").value || "";
-    const showDeleted = $("lcShowDeleted").checked;
-
-    const deletedCount = state.launches.filter(x => x.deleted).length;
-    $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${deletedCount})`;
-
-    const filtered = filterLaunches({ team, activity, date, search, includeDeleted: showDeleted });
-    $("lcCountTitle").textContent = `${filtered.length} ${filtered.length === 1 ? "lançamento encontrado" : "lançamentos encontrados"}`;
-    $("lcMonthPill").textContent = formatMonthLabel(state.month);
-
-    renderLaunchTableRows($("lcTableBody"), filtered, "Nenhum lançamento encontrado com esses filtros.");
-  }
-
-  function openDetailModal(launchId) {
-    const item = state.launches.find(x => x.id === launchId);
-    if (!item) return;
-
-    const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
-    const vals = item.values || {};
-
-    $("detailTitle").textContent = `${item.operation} · ${formatDateBr(item.date)}`;
-    $("detailSub").textContent = `${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
-
-    let body = `
-      <div class="form-grid-2" style="margin-bottom:14px;">
-        <div><strong>Local:</strong> ${esc(item.location || "—")}</div>
-        <div><strong>Área/CPA:</strong> ${esc(item.area || "—")}</div>
-        <div><strong>Horário:</strong> ${esc(item.startTime && item.endTime ? `${item.startTime} às ${item.endTime}` : "—")}</div>
-        <div><strong>Drive:</strong> ${driveBadgeHtml(item)}</div>
-      </div>
-    `;
-
-    if (item.driveError) {
-      body += `<div class="auth-alert error">Motivo no Drive: ${esc(item.driveError)}</div>`;
-    }
-
-    const filledHtml = cfg.sections.map(sec => {
-      const rows = sec.fields.map(f => {
-        if (!fieldAllowedForLaunch(f, item.operation, item.team)) return "";
-        const v = f.autoTotal
-          ? (SCHEMA.TOTAIS[f.id] || []).reduce((s, pid) => s + num(vals[pid]), 0)
-          : num(vals[f.id]);
-        if (!v) return "";
-        return `<div class="ind-row"><span>${esc(f.sheetLabel || f.label)}</span><strong>${formatInt(v)}</strong></div>`;
-      }).filter(Boolean).join("");
-      return rows ? `<div class="ind-section-title">${esc(sec.title)}</div>${rows}` : "";
-    }).filter(Boolean).join("");
-
-    body += filledHtml || `<p class="page-sub">Todos os indicadores numéricos estão zerados.</p>`;
-
-    if (item.bo && item.bo.length) {
-      body += `<div class="ind-section-title">BOs / BOPMs</div>` + item.bo.map(b =>
-        `<div class="ind-row"><span>VTR ${esc(b.vehicle)} · Talão ${esc(b.ticket)} · ${esc(b.nature)}</span><strong>${esc(b.station)}</strong></div>`
-      ).join("");
-    }
-    if (item.notes) {
-      body += `<div class="ind-section-title">Observações</div><p class="page-sub">${esc(item.notes)}</p>`;
-    }
-
-    const waText = buildWhatsappText(item);
-    body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
-    $("detailBody").innerHTML = body;
-
-    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
-    const canDelete = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe));
-
-    const actions = [
-      `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
-      `<button class="btn btn-wa" type="button" id="mdlShareWa">WhatsApp</button>`
-    ];
-    if (!item.deleted && item.driveStatus !== "CONCLUIDO") {
-      actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Re-sincronizar planilha</button>`);
-    }
-    if (canEdit) {
-      actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
-    }
-    if (canDelete) {
-      actions.push(`<button class="btn btn-danger" type="button" id="mdlDelete">Excluir</button>`);
-    }
-
-    $("detailActions").innerHTML = actions.join("");
-    $("detailModal").classList.remove("hidden");
-
-    $("mdlCopyWa").onclick = async () => {
-      await copyToClipboard(waText);
-      toast("Resumo copiado.");
-    };
-    $("mdlShareWa").onclick = () => {
-      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank");
-    };
-    if ($("mdlRetryDrive")) {
-      $("mdlRetryDrive").onclick = async () => {
-        try {
-          await apiCall("syncLaunchToSheet", { id: item.id });
-          toast("Planilha diária sincronizada!");
-          $("detailModal").classList.add("hidden");
-          await refreshAllData();
-        } catch (err) { toast(err.message); }
-      };
-    }
-    if ($("mdlEdit")) {
-      $("mdlEdit").onclick = () => {
-        $("detailModal").classList.add("hidden");
-        startEditLaunch(item);
-      };
-    }
-    if ($("mdlDelete")) {
-      $("mdlDelete").onclick = async () => {
-        if (!confirm("Excluir este lançamento? Os valores também serão estornados da planilha diária.")) return;
-        try {
-          await apiCall("deleteLaunch", { id: item.id });
-          toast("Lançamento excluído e planilha diária atualizada.");
-          $("detailModal").classList.add("hidden");
-          await refreshAllData();
-        } catch (err) { toast(err.message); }
-      };
-    }
-  }
-
-  // ===== VIEW 5: POLICIAIS (ADMIN) =====
-  function renderOfficers() {
-    const q = norm($("officerSearch").value);
-    const filtered = state.officers.filter(o => {
-      if (!q) return true;
-      return norm(`${o.name} ${o.re} ${o.team} ${o.email} ${o.role}`).includes(q);
-    });
-
-    $("officerCountLabel").textContent = `${filtered.length} de ${state.officers.length} policiais`;
-
-    if (!filtered.length) {
-      $("officersBody").innerHTML = `<tr><td colspan="6"><div class="empty-state">Nenhum policial encontrado.</div></td></tr>`;
-      return;
-    }
-
-    $("officersBody").innerHTML = filtered.map(o => `
-      <tr>
-        <td>
-          <div class="cell-main">${esc(o.name)}</div>
-          <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
-        </td>
-        <td>${esc(o.re)}</td>
-        <td>${esc(o.team)}</td>
-        <td>${esc(o.email || "—")}</td>
-        <td>
-          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
-        </td>
-        <td>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
-            <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
-            <button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
-              ${o.active ? "Desativar" : "Reativar"}
-            </button>
+        <div id="resetStep2" class="hidden">
+          <div class="field-group" style="margin-bottom: 12px;">
+            <label class="field-label" for="resetCode">Código enviado por e-mail</label>
+            <input id="resetCode" class="input" type="text" placeholder="Ex.: 482910" />
           </div>
-        </td>
-      </tr>
-    `).join("");
-  }
+          <div class="field-group" style="margin-bottom: 14px;">
+            <label class="field-label" for="resetNewPass">Nova senha (mínimo 6 caracteres)</label>
+            <input id="resetNewPass" class="input" type="password" minlength="6" placeholder="Nova senha" />
+          </div>
+        </div>
+        <button id="btnResetSubmit" class="btn btn-primary" type="submit" style="width:100%;">Enviar código por e-mail</button>
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnBackFromReset">← Voltar ao login</button>
+        </div>
+      </form>
 
-  function openOfficerModal(officer = null) {
-    $("ofId").value = officer ? officer.id : "";
-    $("ofName").value = officer ? officer.name : "";
-    $("ofRe").value = officer ? officer.re : "";
-    $("ofEmail").value = officer ? (officer.email || "") : "";
-    $("ofTeam").value = officer ? officer.team : "ADM";
-    $("ofRole").value = officer ? officer.role : "Policial";
-    $("ofPass").value = "";
+      <!-- FORMULÁRIO CADASTRO DE NOVO USUÁRIO -->
+      <form id="registerForm" class="hidden">
+        <p class="auth-subtitle">Cadastre-se com nome completo, RE com dígito e e-mail. Enviamos um código de verificação para o seu e-mail. Após o cadastro, o Administrador ativa o seu acesso.</p>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regName">Nome completo</label>
+          <input id="regName" class="input" type="text" placeholder="Ex.: João da Silva" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regRe">Identificação funcional (RE) com dígito</label>
+          <input id="regRe" class="input" type="text" placeholder="Ex.: 151117-3" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="regEmail">E-mail institucional</label>
+          <input id="regEmail" class="input" type="email" placeholder="nome@policiamilitar.sp.gov.br" required />
+        </div>
+        <div id="registerStep2" class="hidden">
+          <div class="field-group" style="margin-bottom: 12px;">
+            <label class="field-label" for="regCode">Código enviado por e-mail</label>
+            <input id="regCode" class="input" type="text" placeholder="Ex.: 482910" />
+          </div>
+          <div class="field-group" style="margin-bottom: 10px;">
+            <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
+            <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" />
+          </div>
+          <div class="field-group" style="margin-bottom: 14px;">
+            <label class="field-label" for="regPassConfirm">Confirme a senha</label>
+            <input id="regPassConfirm" class="input" type="password" minlength="6" placeholder="Repita a senha" />
+          </div>
+        </div>
+        <button id="btnRegSubmit" class="btn btn-primary" type="submit" style="width:100%;">Enviar código por e-mail</button>
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnBackFromRegister">← Voltar ao login</button>
+        </div>
+      </form>
+    </div>
+  </section>
 
-    if (officer) {
-      $("officerModalTitle").textContent = "Editar policial";
-      $("officerModalSub").textContent = "Atualize nome, identificação, e-mail, equipe ou perfil.";
-      $("ofPassWrap").classList.add("hidden");
-      $("ofPass").required = false;
-      $("ofSubmitBtn").textContent = "Salvar alterações";
-    } else {
-      $("officerModalTitle").textContent = "Cadastrar policial";
-      $("officerModalSub").textContent = "Crie uma identificação individual e uma senha temporária.";
-      $("ofPassWrap").classList.remove("hidden");
-      $("ofPass").required = true;
-      $("ofSubmitBtn").textContent = "Cadastrar policial";
-    }
+  <!-- APLICAÇÃO LOGADA -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Abrir menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div class="topbar-brand-text">
+          <div class="topbar-title-row">
+            <strong>RDA</strong>
+            <span>RELATÓRIO DIÁRIO DE ATIVIDADES | 2ª CIA</span>
+          </div>
+          <div class="topbar-sub">TRÂNSITO · 1º BPTRAN</div>
+        </div>
+      </div>
 
-    $("officerModal").classList.remove("hidden");
-  }
+      <div class="topbar-center">
+        <div class="month-picker-box">
+          <span class="month-picker-label">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            Mês e ano
+          </span>
+          <input id="globalMonthPicker" class="month-picker-input" type="month" />
+        </div>
+      </div>
 
-  // ===== VIEW 6: PLANILHAS DIÁRIAS =====
-  function renderPlanilhas() {
-    const ymCode = state.month.replace("-", "_");
-    $("cfgMonthCode").textContent = ymCode;
-    $("cfgFolderId").value = state.monthConfig.folderId || "";
-    $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
+      <div class="topbar-right">
+        <button id="userProfileBtn" class="user-pill" type="button" title="Alterar minha senha" style="background:transparent;border:none;">
+          <div id="userAvatar" class="user-avatar">P</div>
+          <div class="user-meta">
+            <strong id="userDisplayName">Usuário</strong>
+            <span id="userDisplaySub">—</span>
+          </div>
+        </button>
+        <button id="btnLogout" class="icon-logout-btn" type="button" title="Sair">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </header>
 
-    const tbody = $("dailySheetsBody");
-    if (!state.dailySheets.length) {
-      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Nenhum lançamento registrado neste mês ainda. Assim que o primeiro policial enviar um resultado, o dia aparecerá aqui vinculado à planilha no Drive.</div></td></tr>`;
-      return;
-    }
+    <div class="shell-body">
+      <!-- SIDEBAR -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+              <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+              <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+            </svg>
+          </div>
+          <strong>RDA - 2ª CIA</strong>
+          <span>TRÂNSITO</span>
+        </div>
 
-    tbody.innerHTML = state.dailySheets.map(d => {
-      const badge = d.pendingCount > 0
-        ? `<span class="pill-badge amber">${d.pendingCount} pendente(s)</span>`
-        : d.errorCount > 0
-          ? `<span class="pill-badge red">${d.errorCount} erro(s)</span>`
-          : `<span class="pill-badge green">Organizado</span>`;
+        <nav class="sidebar-nav" id="sidebarNav">
+          <button class="nav-item admin-only active" data-view="resumo-mensal" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Resumo mensal
+          </button>
+          <button class="nav-item admin-only" data-view="resumo-geral" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            Resumo geral
+          </button>
+          <button class="nav-item" data-view="novo-lancamento" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo lançamento
+          </button>
+          <button class="nav-item" data-view="lancamentos" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Lançamentos
+          </button>
+          <button class="nav-item admin-only" data-view="policiais" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Policiais
+          </button>
+          <button class="nav-item admin-only" data-view="planilhas" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            Planilhas
+          </button>
+        </nav>
 
-      const sheetUrl = safeDriveUrl(d.spreadsheetUrl);
-      const linkHtml = sheetUrl
-        ? `<a href="${esc(sheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
-        : `<span class="page-sub">Aguardando criação na pasta do mês</span>`;
+        <div class="sidebar-footer">
+          <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
+          <div style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
+        </div>
+      </aside>
 
-      return `
-        <tr>
-          <td><strong>${formatDateBr(d.date)}</strong></td>
-          <td>${linkHtml}</td>
-          <td>${formatInt(d.totalCount)}</td>
-          <td>${badge}</td>
-          <td>
-            <button class="btn btn-secondary btn-sm" type="button" data-sync-day="${esc(d.date)}">Sincronizar dia</button>
-            ${isAdmin() ? `<button class="btn btn-danger btn-sm" type="button" data-rebuild-day="${esc(d.date)}" title="Apaga os números da planilha do dia e refaz a partir de todos os lançamentos">Refazer do zero</button>` : ""}
-          </td>
-        </tr>
-      `;
-    }).join("");
-  }
+      <!-- CONTEÚDO PRINCIPAL -->
+      <main class="main-content">
 
-  function openChangePasswordModal(forced) {
-    $("cpCurrent").value = "";
-    $("cpNew").value = "";
-    $("cpConfirm").value = "";
-    $("cpCurrentWrap").classList.toggle("hidden", !!forced);
-    $("cpCurrent").required = !forced;
-    $("cpCloseBtn").classList.toggle("hidden", !!forced);
-    $("cpTitle").textContent = forced ? "Defina sua senha pessoal" : "Alterar minha senha";
-    $("cpSub").textContent = forced
-      ? "Você entrou com uma senha temporária. Cadastre sua nova senha para continuar."
-      : "Escolha uma nova senha com pelo menos 6 caracteres.";
-    $("changePassModal").classList.remove("hidden");
-  }
+        <!-- VIEW 1: RESUMO MENSAL -->
+        <section id="view-resumo-mensal" class="view-panel">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ACOMPANHAMENTO DA COMPANHIA</div>
+              <h2 class="page-title">Resumo mensal</h2>
+              <p class="page-sub" id="rmSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnExportDay" class="btn btn-secondary" type="button">Exportar resumo do dia</button>
+              <button class="btn btn-primary" type="button" data-go-new>+ Novo lançamento</button>
+            </div>
+          </div>
 
-  function openDayExportModal() {
-    const team = $("rmFilterTeam").value || "ALL";
-    const activity = $("rmFilterActivity").value || "ALL";
-    const date = $("rmFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="rmFilterTeam">Equipe</label>
+              <select id="rmFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterActivity">Atividade</label>
+              <select id="rmFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterDate">Data</label>
+              <input id="rmFilterDate" class="input" type="date" />
+            </div>
+            <button id="rmClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
 
-    const title = date ? `Resumo do dia ${formatDateBr(date)}` : `Resumo de ${formatMonthLabel(state.month)}`;
-    let aut = 0, fisc = 0, rem = 0, ocor = 0, ef = 0, vtr = 0;
-    filtered.forEach(item => {
-      const k = computeLaunchKpis(item);
-      aut += k.autuacoes; fisc += k.veicFisc; rem += k.veicRem; ocor += k.ocorrencias; ef += k.efetivo; vtr += k.viaturas;
-    });
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Autuações</span></div>
+              <div class="kpi-value" id="kpiAutuacoes">0</div>
+              <div class="kpi-foot">DETRAN, DSV, AIIPPP e outras</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Veículos fiscalizados</span></div>
+              <div class="kpi-value" id="kpiVeicFisc">0</div>
+              <div class="kpi-foot">Todas as categorias</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Ocorrências atendidas</span></div>
+              <div class="kpi-value" id="kpiOcorrencias">0</div>
+              <div class="kpi-foot">Resultados informados pelas equipes</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Veículos removidos</span></div>
+              <div class="kpi-value" id="kpiVeicRem">0</div>
+              <div class="kpi-foot">Todas as categorias</div>
+            </div>
+          </div>
 
-    const summaryTxt = [
-      `RDA 2ª CIA · 1º BPTRAN — ${title.toUpperCase()}`,
-      `Filtro equipe: ${team === "ALL" ? "Todas" : team} | Atividade: ${activity === "ALL" ? "Todas" : activity}`,
-      `Lançamentos: ${filtered.length}`,
-      `Autuações: ${aut}`,
-      `Veículos fiscalizados: ${fisc}`,
-      `Veículos removidos: ${rem}`,
-      `Ocorrências atendidas: ${ocor}`,
-      `Efetivo empregado (soma): ${ef} | Viaturas: ${vtr}`
-    ].join("\n");
+          <div class="dash-split">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div>
+                    <h3>Autuações por dia</h3>
+                    <p>Totais registrados no filtro atual</p>
+                  </div>
+                </div>
+                <span class="pill-badge" id="chartDaysPill">30 dias</span>
+              </div>
+              <div id="dailyChart" class="chart-wrap"></div>
+            </div>
 
-    $("detailTitle").textContent = title;
-    $("detailSub").textContent = `${filtered.length} lançamentos considerados no filtro atual`;
-    $("detailBody").innerHTML = `<div class="pre-whatsapp">${esc(summaryTxt)}</div>`;
-    $("detailActions").innerHTML = `
-      <button class="btn btn-secondary" type="button" id="expCopyBtn">Copiar resumo</button>
-      <button class="btn btn-wa" type="button" id="expWaBtn">WhatsApp</button>
-      <button class="btn btn-primary" type="button" id="expCsvBtn">Baixar CSV</button>
-    `;
-    $("detailModal").classList.remove("hidden");
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div><h3>Emprego e participação</h3></div>
+                </div>
+              </div>
+              <div class="stat-list">
+                <div class="stat-row"><span>Lançamentos</span><strong id="statLancamentos">0</strong></div>
+                <div class="stat-row"><span>Dias com registros</span><strong id="statDias">0 / 30</strong></div>
+                <div class="stat-row"><span>Empregos de efetivo</span><strong id="statEfetivo">0</strong></div>
+                <div class="stat-row"><span>Empregos de viaturas</span><strong id="statViaturas">0</strong></div>
+              </div>
+              <p class="stat-note">Efetivo e viaturas são somas de empregos informados. Uma pessoa ou viatura pode aparecer em mais de um serviço.</p>
+            </div>
+          </div>
 
-    $("expCopyBtn").onclick = async () => { await copyToClipboard(summaryTxt); toast("Resumo copiado."); };
-    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank"); };
-    $("expCsvBtn").onclick = () => {
-      const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
-      const rows = filtered.map(it => {
-        const k = computeLaunchKpis(it);
-        return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
-          .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
-      });
-      const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `RDA_2CIA_${date || state.month}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
-  }
+          <div class="card" style="margin-top:18px;">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Últimos lançamentos</h3>
+                  <p>Responsável identificado em cada envio</p>
+                </div>
+              </div>
+              <button id="btnViewAllLancamentos" class="link-action" type="button">Ver todos &gt;</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Drive</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="rmRecentBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
 
-  // ===== EVENTOS =====
-  function bindEvents() {
-    // Login & Auth
-    $("btnShowReset").onclick = () => {
-      state.resetPending = false;
-      $("resetStep2").classList.add("hidden");
-      $("btnResetSubmit").textContent = "Enviar código por e-mail";
-      switchAuthMode("resetForm");
-    };
-    $("btnBackFromReset").onclick = () => switchAuthMode("loginForm");
-    $("btnShowRegister").onclick = () => {
-      state.registerPending = false;
-      $("registerStep2").classList.add("hidden");
-      $("btnRegSubmit").textContent = "Enviar código por e-mail";
-      switchAuthMode("registerForm");
-    };
-    $("btnBackFromRegister").onclick = () => switchAuthMode("loginForm");
-    $("btnShowConfig").onclick = () => {
-      $("cfgWebappUrl").value = getWebappUrl();
-      $("configUrlModal").classList.remove("hidden");
-    };
+        <!-- VIEW 2: RESUMO GERAL -->
+        <section id="view-resumo-geral" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">2ª CIA · 1º BPTRAN</div>
+              <h2 class="page-title">Resumo geral das atividades</h2>
+              <p class="page-sub" id="rgSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
 
-    $("loginForm").onsubmit = async (e) => {
-      e.preventDefault();
-      showAuthAlert("");
-      const btn = $("btnLogin");
-      btn.disabled = true;
-      try {
-        const res = await apiCall("login", {
-          re: $("loginRe").value.trim(),
-          password: $("loginPass").value
-        }, { skipAuth: true });
-        saveSession(res.token, res.user);
-        $("loginPass").value = "";
-        await enterApp();
-      } catch (err) {
-        showAuthAlert(err.message, "error");
-      } finally {
-        btn.disabled = false;
-      }
-    };
+          <div class="filter-bar two-col">
+            <div class="field-group">
+              <label class="field-label" for="rgFilterTeam">Equipe</label>
+              <select id="rgFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterDate">Data</label>
+              <input id="rgFilterDate" class="input" type="date" />
+            </div>
+            <button id="rgClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
 
-    $("resetForm").onsubmit = async (e) => {
-      e.preventDefault();
-      showAuthAlert("");
-      const btn = $("btnResetSubmit");
-      btn.disabled = true;
-      try {
-        if (!state.resetPending) {
-          await apiCall("requestPasswordReset", {
-            re: $("resetRe").value.trim(),
-            email: $("resetEmail").value.trim()
-          }, { skipAuth: true });
-          state.resetPending = true;
-          $("resetStep2").classList.remove("hidden");
-          $("btnResetSubmit").textContent = "Redefinir senha agora";
-          showAuthAlert("Se o RE e o e-mail conferirem, enviamos um código de 6 dígitos para o seu e-mail. Não chegou? Verifique a caixa de spam ou procure o Administrador.", "success");
-        } else {
-          await apiCall("confirmPasswordReset", {
-            re: $("resetRe").value.trim(),
-            email: $("resetEmail").value.trim(),
-            code: $("resetCode").value.trim(),
-            newPassword: $("resetNewPass").value
-          }, { skipAuth: true });
-          showAuthAlert("Senha redefinida com sucesso! Faça login com a nova senha.", "success");
-          state.resetPending = false;
-          $("resetStep2").classList.add("hidden");
-          $("btnResetSubmit").textContent = "Enviar código por e-mail";
-          $("resetCode").value = "";
-          $("resetNewPass").value = "";
-          setTimeout(() => switchAuthMode("loginForm"), 1400);
-        }
-      } catch (err) {
-        showAuthAlert(err.message, "error");
-      } finally {
-        btn.disabled = false;
-      }
-    };
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Todas as atividades</h3>
+                  <p>Deixe a data vazia para consultar o mês inteiro. Clique em uma atividade abaixo para conferir seus indicadores.</p>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Atividade</th>
+                    <th>Lançamentos</th>
+                    <th>Autuações</th>
+                    <th>Veículos fiscalizados</th>
+                    <th>Ocorrências atendidas</th>
+                    <th>Veículos removidos</th>
+                  </tr>
+                </thead>
+                <tbody id="rgSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
 
-    $("registerForm").onsubmit = async (e) => {
-      e.preventDefault();
-      showAuthAlert("");
-      const btn = $("btnRegSubmit");
-      btn.disabled = true;
-      try {
-        if (!state.registerPending) {
-          await apiCall("requestRegistrationCode", {
-            name: $("regName").value.trim(),
-            re: $("regRe").value.trim(),
-            email: $("regEmail").value.trim()
-          }, { skipAuth: true });
-          state.registerPending = true;
-          $("registerStep2").classList.remove("hidden");
-          $("btnRegSubmit").textContent = "Criar conta";
-          showAuthAlert("Enviamos um código de 6 dígitos para o seu e-mail.", "success");
-        } else {
-          const pass = $("regPass").value;
-          if (pass !== $("regPassConfirm").value) {
-            showAuthAlert("As senhas não conferem.", "error");
-            return;
-          }
-          await apiCall("confirmRegistration", {
-            re: $("regRe").value.trim(),
-            email: $("regEmail").value.trim(),
-            code: $("regCode").value.trim(),
-            password: pass
-          }, { skipAuth: true });
-          showAuthAlert("Cadastro criado! Aguarde o Administrador ativar seu acesso.", "success");
-          state.registerPending = false;
-          $("registerStep2").classList.add("hidden");
-          $("btnRegSubmit").textContent = "Enviar código por e-mail";
-          $("regCode").value = "";
-          $("regPass").value = "";
-          $("regPassConfirm").value = "";
-          setTimeout(() => switchAuthMode("loginForm"), 2200);
-        }
-      } catch (err) {
-        showAuthAlert(err.message, "error");
-      } finally {
-        btn.disabled = false;
-      }
-    };
+          <div id="rgActivityCards" class="activity-cards-list"></div>
+        </section>
 
-    // Header / Sidebar / Nav
-    $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
-    async function logoutUser(message) {
-      // Antes, sair só apagava o token do navegador: o token continuava
-      // válido no servidor por até 30 dias. Agora ele é invalidado lá.
-      try { await apiCall("logout", {}); } catch (_) {}
-      clearSession();
-      showAuthScreen(message, "info");
-    }
-    $("btnLogout").onclick = () => logoutUser("Você saiu do sistema.");
-    $("btnSwitchUser").onclick = () => logoutUser("Entre com o usuário desejado.");
-    $("userProfileBtn").onclick = () => openChangePasswordModal(false);
+        <!-- VIEW 3: NOVO LANÇAMENTO / EDIÇÃO -->
+        <section id="view-novo-lancamento" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow" id="nlEyebrow">REGISTRO DA EQUIPE</div>
+              <h2 class="page-title" id="nlTitle">Novo lançamento</h2>
+              <p class="page-sub" id="nlSub">Informe apenas os resultados deste serviço.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnCancelEdit" class="btn btn-secondary hidden" type="button">Cancelar edição</button>
+            </div>
+          </div>
 
-    $("globalMonthPicker").onchange = async (e) => {
-      if (!e.target.value) return;
-      state.month = e.target.value;
-      await refreshAllData();
-    };
+          <div class="identity-banner">
+            <div class="identity-banner-left">
+              <div class="identity-shield" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <polyline points="9 12 11 14 15 10"/>
+                </svg>
+              </div>
+              <div>
+                <strong id="bannerUserName">Você está lançando como —</strong>
+                <span id="bannerUserSub">Identificação —</span>
+              </div>
+            </div>
+            <button id="btnSwitchUser" class="link-action" type="button">Trocar usuário</button>
+          </div>
 
-    document.querySelectorAll(".nav-item").forEach(btn => {
-      btn.onclick = () => {
-        if (btn.dataset.view === "novo-lancamento") startNewLaunch();
-        else setView(btn.dataset.view);
-      };
-    });
+          <form id="launchForm">
+            <!-- 01 DADOS DO SERVIÇO -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">01</span>
+                  <h3>Dados do serviço</h3>
+                </div>
+              </div>
+              <p class="page-sub" style="margin-bottom:14px;">Informe a data em que o serviço começou, mesmo quando terminou no dia seguinte.</p>
 
-    document.querySelectorAll("[data-go-new]").forEach(btn => {
-      btn.onclick = () => startNewLaunch();
-    });
+              <div class="form-grid-4">
+                <div class="field-group">
+                  <label class="field-label" for="fDate">Data de início do serviço <span class="req-star">*</span></label>
+                  <input id="fDate" class="input" type="date" required />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fTeam">Equipe / pelotão do serviço <span class="req-star">*</span></label>
+                  <select id="fTeam" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fShift">Turno do serviço <span class="req-star">*</span></label>
+                  <select id="fShift" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fOperation">Tipo de atividade <span class="req-star">*</span></label>
+                  <select id="fOperation" class="select" required></select>
+                </div>
+              </div>
 
-    document.querySelectorAll(".btn-refresh-data").forEach(btn => {
-      btn.onclick = () => refreshAllData();
-    });
+              <div class="form-grid-3" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fStartTime">Horário inicial <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fStartTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fEndTime">Horário final <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fEndTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fLocation">Local / endereço <span class="req-star hidden" data-req-loc>*</span></label>
+                  <input id="fLocation" class="input" type="text" placeholder="Ex.: Rua / Av. (vai para o cabeçalho ENDEREÇO)" />
+                </div>
+              </div>
 
-    $("btnViewAllLancamentos").onclick = () => setView("lancamentos");
-    $("btnExportDay").onclick = openDayExportModal;
+              <div class="form-grid-2" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fArea" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia ou 4º BPM/M" />
+                </div>
+                <div id="osNumberWrap" class="field-group hidden">
+                  <label class="field-label" for="fOsNumber">Número da Ordem de Serviço <span class="req-star">*</span></label>
+                  <input id="fOsNumber" class="input" type="text" placeholder="Ex.: 615/03/26" />
+                </div>
+              </div>
 
-    // Filtros Resumo Mensal
-    ["rmFilterTeam", "rmFilterActivity", "rmFilterDate"].forEach(id => {
-      $(id).onchange = renderResumoMensal;
-    });
-    $("rmClearFilters").onclick = () => {
-      $("rmFilterTeam").value = "ALL";
-      $("rmFilterActivity").value = "ALL";
-      $("rmFilterDate").value = "";
-      renderResumoMensal();
-    };
+              <div id="routingHint" class="auth-alert info hidden" style="margin-top:12px;margin-bottom:0;">
+                Lançamento RDA para equipe DEJEM/DELEGADA: só os indicadores exibidos abaixo entram na planilha do dia. Os de trânsito (abordados, autuações, etilômetro, fiscalizações e remoções) vão para a aba da operação; os demais (efetivo, viaturas e ocorrências criminais/apreensões) vão para a aba RDA.
+              </div>
+            </div>
 
-    // Filtros Resumo Geral
-    ["rgFilterTeam", "rgFilterDate"].forEach(id => {
-      $(id).onchange = renderResumoGeral;
-    });
-    $("rgClearFilters").onclick = () => {
-      $("rgFilterTeam").value = "ALL";
-      $("rgFilterDate").value = "";
-      renderResumoGeral();
-    };
+            <!-- 02 RESULTADOS DA ATIVIDADE -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">02</span>
+                  <h3>Resultados da atividade</h3>
+                </div>
+                <span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
+              </div>
 
-    $("rgSummaryBody").onclick = (e) => {
-      const tr = e.target.closest("[data-expand-op]");
-      if (!tr) return;
-      const op = tr.dataset.expandOp;
-      state.expandedActivities.add(op);
-      renderResumoGeral();
-      const target = $(`acc-${op.replace(/\W+/g, "_")}`);
-      if (target) target.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    };
+              <div class="search-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input id="metricSearch" class="input" type="text" placeholder="Buscar indicador: autuação, veículo, etilômetro..." />
+              </div>
 
-    $("rgActivityCards").onclick = (e) => {
-      const btn = e.target.closest("[data-toggle-op]");
-      if (!btn) return;
-      const op = btn.dataset.toggleOp;
-      if (state.expandedActivities.has(op)) state.expandedActivities.delete(op);
-      else state.expandedActivities.add(op);
-      renderResumoGeral();
-    };
+              <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
+                Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.
+              </p>
 
-    // Filtros Lançamentos
-    ["lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
-      $(id).onchange = renderLancamentos;
-    });
-    $("lcSearch").oninput = renderLancamentos;
-    $("lcClearFilters").onclick = () => {
-      $("lcFilterTeam").value = "ALL";
-      $("lcFilterActivity").value = "ALL";
-      $("lcFilterDate").value = "";
-      $("lcSearch").value = "";
-      $("lcShowDeleted").checked = false;
-      renderLancamentos();
-    };
+              <div id="metricSectionsWrap"></div>
+            </div>
 
-    // Ver detalhes (delegado para tabelas)
-    document.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-detail-id]");
-      if (btn) openDetailModal(btn.dataset.detailId);
-      const closeTarget = e.target.closest("[data-close-modal]");
-      if (closeTarget) $(closeTarget.dataset.closeModal).classList.add("hidden");
-    });
+            <!-- 03 OCORRÊNCIAS E BOS -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">03</span>
+                  <h3>Ocorrências, BOs / BOPMs e observações</h3>
+                </div>
+                <button id="btnAddBo" class="btn btn-secondary btn-sm hidden" type="button">+ Adicionar BO / BOPM</button>
+              </div>
 
-    // Formulário de lançamento
-    // Re-renderiza as secoes: a lista de campos exibidos depende da equipe
-    // (roteamento RDA x DEJEM/DELEGADA). Antes, trocar de equipe nao
-    // atualizava os campos visiveis.
-    $("fTeam").onchange = () => { renderLaunchFormView(); saveDraft(); };
-    $("fOperation").onchange = () => {
-      if (!state.editingLaunch) {
-        state.formValues = {};
-        state.formBos = [];
-        loadDraftForCurrentOp();
-      }
-      renderLaunchFormView();
-    };
-    ["fDate", "fShift", "fStartTime", "fEndTime", "fLocation", "fArea", "fOsNumber", "fNotes"].forEach(id => {
-      $(id).addEventListener("input", saveDraft);
-      $(id).addEventListener("change", saveDraft);
-    });
+              <div id="boListWrap"></div>
 
-    $("metricSearch").oninput = renderMetricSections;
+              <div class="field-group" style="margin-top:10px;">
+                <label class="field-label" for="fNotes">Observações e detalhes relevantes</label>
+                <textarea id="fNotes" class="textarea" placeholder="Descreva observações, prefixo do guincho/pátio ou detalhes das ocorrências..."></textarea>
+              </div>
 
-    $("metricSectionsWrap").addEventListener("input", (e) => {
-      const inp = e.target.closest("[data-metric-id]");
-      if (!inp) return;
-      const id = inp.dataset.metricId;
-      state.formValues[id] = inp.value;
-      recalcFormTotals();
-      const op = $("fOperation").value;
-      const team = $("fTeam").value || "";
-      const cfg = SCHEMA.ATIVIDADES[op];
-      let filled = 0;
-      cfg.sections.forEach(s => s.fields.forEach(f => {
-        if (!f.lockedInRda && !f.autoTotal && fieldAllowedForLaunch(f, op, team) && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
-      }));
-      $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
-      saveDraft();
-    });
+              <div class="submit-bar">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnClearDraft" class="btn btn-secondary" type="button">Limpar campos</button>
+                  <button id="btnCopyWhats" class="btn btn-secondary" type="button">Copiar texto (WhatsApp)</button>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnSubmitLaunch" class="btn btn-primary" type="submit">Enviar e sincronizar planilha</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
 
-    $("metricSectionsWrap").addEventListener("click", (e) => {
-      const head = e.target.closest("[data-toggle-sec]");
-      if (!head) return;
-      const k = head.dataset.toggleSec;
-      if (state.collapsedSections.has(k)) state.collapsedSections.delete(k);
-      else state.collapsedSections.add(k);
-      renderMetricSections();
-    });
+        <!-- VIEW 4: LANÇAMENTOS -->
+        <section id="view-lancamentos" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">RASTREABILIDADE</div>
+              <h2 class="page-title">Lançamentos</h2>
+              <p class="page-sub">Consulte os resultados e quem realizou cada envio.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
 
-    $("btnAddBo").onclick = () => {
-      state.formBos.push({ vehicle: "", ticket: "", nature: "", station: "" });
-      renderBoRows();
-      saveDraft();
-    };
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="lcFilterTeam">Equipe</label>
+              <select id="lcFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterActivity">Atividade</label>
+              <select id="lcFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterDate">Data</label>
+              <input id="lcFilterDate" class="input" type="date" />
+            </div>
+            <button id="lcClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
 
-    $("boListWrap").addEventListener("input", (e) => {
-      const row = e.target.closest("[data-bo-index]");
-      if (!row) return;
-      const idx = Number(row.dataset.boIndex);
-      const field = e.target.dataset.boField;
-      if (state.formBos[idx] && field) {
-        state.formBos[idx][field] = e.target.value;
-        saveDraft();
-      }
-    });
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input id="lcSearch" class="input" type="text" placeholder="Buscar nome, identificação, equipe ou local" />
+          </div>
 
-    $("boListWrap").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-remove-bo]");
-      if (!btn) return;
-      state.formBos.splice(Number(btn.dataset.removeBo), 1);
-      renderBoRows();
-      saveDraft();
-    });
+          <label class="checkbox-inline">
+            <input id="lcShowDeleted" type="checkbox" />
+            <span id="lcDeletedLabel">Mostrar lançamentos excluídos (0)</span>
+          </label>
 
-    $("btnClearDraft").onclick = () => {
-      if (!confirm("Limpar todos os valores preenchidos neste formulário?")) return;
-      // Antes, só os indicadores eram limpos: data, equipe, turno, local,
-      // horário e OS ficavam, e em modo edição o envio seguinte sobrescrevia
-      // o lançamento antigo com valores zerados. Agora volta ao formulário
-      // de novo lançamento, limpo por completo.
-      clearDraftForCurrentOp();
-      startNewLaunch();
-      clearDraftForCurrentOp();
-      state.formValues = {};
-      state.formBos = [];
-      $("fNotes").value = "";
-      renderLaunchFormView();
-      toast("Campos limpos.");
-    };
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div><h3 id="lcCountTitle">0 lançamentos encontrados</h3></div>
+              </div>
+              <span class="pill-badge" id="lcMonthPill">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Drive</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="lcTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
 
-    $("btnCancelEdit").onclick = () => {
-      state.editingLaunch = null;
-      setView("lancamentos");
-    };
+        <!-- VIEW 5: POLICIAIS (ADMIN) -->
+        <section id="view-policiais" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ADMINISTRAÇÃO</div>
+              <h2 class="page-title">Policiais cadastrados</h2>
+              <p class="page-sub">Acesso individual, vinculado à equipe.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnOpenNewOfficer" class="btn btn-primary" type="button">+ Cadastrar policial</button>
+            </div>
+          </div>
 
-    $("btnCopyWhats").onclick = async () => {
-      const op = $("fOperation").value;
-      const tmp = {
-        version: state.editingLaunch ? state.editingLaunch.version + 1 : 1,
-        date: $("fDate").value,
-        team: $("fTeam").value,
-        shift: $("fShift").value,
-        operation: op,
-        startTime: $("fStartTime").value,
-        endTime: $("fEndTime").value,
-        location: $("fLocation").value.trim(),
-        area: $("fArea").value.trim(),
-        osNumber: $("fOsNumber").value.trim(),
-        notes: $("fNotes").value.trim(),
-        bo: state.formBos,
-        values: collectCleanValues(op),
-        responsavelNome: state.user ? state.user.name : "",
-        responsavelRe: state.user ? state.user.re : ""
-      };
-      await copyToClipboard(buildWhatsappText(tmp));
-      toast("Texto copiado para WhatsApp.");
-    };
+          <div class="card">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="officerSearch" class="input" type="text" placeholder="Digite o nome ou identificação do policial..." />
+            </div>
 
-    $("launchForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const errMsg = validateLaunchForm();
-      if (errMsg) {
-        toast(errMsg);
-        return;
-      }
+            <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
 
-      const op = $("fOperation").value;
-      const team = $("fTeam").value;
-      const isDejemOrDelegadaRda = isRdaDejemDelegada(op, team);
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Policial</th>
+                    <th>Identificação</th>
+                    <th>Equipe</th>
+                    <th>E-mail</th>
+                    <th>Acesso</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="officersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
 
-      const btn = $("btnSubmitLaunch");
-      btn.disabled = true;
-      btn.textContent = "Enviando e sincronizando...";
+        <!-- VIEW 6: PLANILHAS DIÁRIAS -->
+        <section id="view-planilhas" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">INTEGRAÇÃO GOOGLE SHEETS</div>
+              <h2 class="page-title">Planilhas diárias</h2>
+              <p class="page-sub">Cada lançamento organiza automaticamente o resultado na planilha do respectivo dia.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnOpenConfigModal" class="btn btn-secondary" type="button">Configurar URL Web App</button>
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
 
-      try {
-        const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
-        const payload = {
-          id: state.editingLaunch ? state.editingLaunch.id : undefined,
-          version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
-          date: $("fDate").value,
-          team,
-          shift: $("fShift").value,
-          operation: op,
-          startTime: $("fStartTime").value,
-          endTime: $("fEndTime").value,
-          location: $("fLocation").value.trim(),
-          area: $("fArea").value.trim(),
-          osNumber: $("fOsNumber").value.trim(),
-          notes: $("fNotes").value.trim(),
-          bo: cleanBo,
-          routingVersion: isDejemOrDelegadaRda ? 1 : undefined,
-          values: collectCleanValues(op)
-        };
+          <div id="adminSheetConfigCard" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Pasta mensal e modelo da 2ª Cia</h3>
+                  <p>Configure o ID da pasta do Drive para o mês selecionado e o ID da planilha modelo limpa.</p>
+                </div>
+              </div>
+            </div>
+            <form id="sheetConfigForm" class="form-grid-3">
+              <div class="field-group">
+                <label class="field-label" for="cfgFolderId">ID da pasta do Google Drive (<span id="cfgMonthCode">—</span>)</label>
+                <input id="cfgFolderId" class="input" type="text" placeholder="Cole o ID da pasta no Drive" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfgTemplateId">ID da planilha modelo da 2ª Cia</label>
+                <input id="cfgTemplateId" class="input" type="text" placeholder="ID do modelo RDA DIARIO 2ª CIA" />
+              </div>
+              <div class="field-group" style="justify-content:flex-end;">
+                <button class="btn btn-primary" type="submit">Salvar configuração do mês</button>
+              </div>
+            </form>
+          </div>
 
-        const res = await apiCall("submitLaunch", { registro: payload });
-        clearDraftForCurrentOp();
-        state.editingLaunch = null;
-        state.month = payload.date.slice(0, 7);
-        $("globalMonthPicker").value = state.month;
-        await refreshAllData();
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Organização por dia no mês</h3>
+                  <p>Planilhas geradas ou vinculadas automaticamente por data.</p>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Planilha diária</th>
+                    <th>Lançamentos no dia</th>
+                    <th>Sincronização</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="dailySheetsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
 
-        if (res.driveError) {
-          toast("Lançamento salvo no sistema, mas houve aviso na planilha diária: " + res.driveError);
-        } else {
-          toast("Lançamento enviado e organizado na planilha do dia!");
-        }
-        setView("lancamentos");
-        if (res.launch && res.launch.id) openDetailModal(res.launch.id);
-      } catch (err) {
-        toast(err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Enviar e sincronizar planilha";
-      }
-    };
+      </main>
+    </div>
+  </div>
 
-    // Policiais (Admin)
-    $("officerSearch").oninput = renderOfficers;
-    $("btnOpenNewOfficer").onclick = () => openOfficerModal(null);
+  <!-- MODAL: CADASTRAR / EDITAR POLICIAL -->
+  <div id="officerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="officerModalTitle">Cadastrar policial</h3>
+          <p id="officerModalSub">Crie uma identificação individual e uma senha temporária.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="officerModal">&times;</button>
+      </div>
+      <form id="officerForm">
+        <input id="ofId" type="hidden" />
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofName">Nome completo</label>
+          <input id="ofName" class="input" type="text" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofRe">Identificação funcional</label>
+          <input id="ofRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofEmail">E-mail para recuperação</label>
+          <input id="ofEmail" class="input" type="email" placeholder="usuario@policiamilitar.sp.gov.br" />
+        </div>
+        <div class="form-grid-2" style="margin-bottom:12px;">
+          <div class="field-group">
+            <label class="field-label" for="ofTeam">Equipe</label>
+            <select id="ofTeam" class="select" required></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ofRole">Perfil</label>
+            <select id="ofRole" class="select">
+              <option value="Policial">Policial</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+          </div>
+        </div>
+        <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="ofPass">Senha temporária (mínimo de 6 caracteres)</label>
+          <input id="ofPass" class="input" type="password" minlength="6" />
+        </div>
+        <button id="ofSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;">Cadastrar policial</button>
+      </form>
+    </div>
+  </div>
 
-    $("officersBody").onclick = async (e) => {
-      const editId = e.target.closest("[data-edit-officer]")?.dataset.editOfficer;
-      const resetId = e.target.closest("[data-reset-officer]")?.dataset.resetOfficer;
-      const toggleId = e.target.closest("[data-toggle-officer]")?.dataset.toggleOfficer;
+  <!-- MODAL: REDEFINIR SENHA (ADMIN) -->
+  <div id="resetAdminModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Redefinir senha</h3>
+          <p id="resetAdminSub">Defina uma nova senha temporária para o policial.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="resetAdminModal">&times;</button>
+      </div>
+      <form id="resetAdminForm">
+        <input id="raUserId" type="hidden" />
+        <div class="field-group" style="margin-bottom:14px;">
+          <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 6 caracteres)</label>
+          <input id="raNewPass" class="input" type="password" minlength="6" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar senha temporária</button>
+      </form>
+    </div>
+  </div>
 
-      if (editId) {
-        const off = state.officers.find(o => o.id === editId);
-        if (off) openOfficerModal(off);
-      } else if (resetId) {
-        const off = state.officers.find(o => o.id === resetId);
-        if (!off) return;
-        $("raUserId").value = off.id;
-        $("raNewPass").value = "";
-        $("resetAdminSub").textContent = `Policial: ${off.name} (${off.re})`;
-        $("resetAdminModal").classList.remove("hidden");
-      } else if (toggleId) {
-        const off = state.officers.find(o => o.id === toggleId);
-        if (!off) return;
-        const actionTxt = off.active ? "desativar" : "reativar";
-        if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
-        try {
-          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active });
-          toast(`Acesso ${off.active ? "desativado" : "reativado"}.`);
-          await refreshAllData();
-        } catch (err) { toast(err.message); }
-      }
-    };
+  <!-- MODAL: TROCAR SENHA OBRIGATÓRIA / PERFIL -->
+  <div id="changePassModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="cpTitle">Alterar minha senha</h3>
+          <p id="cpSub">Escolha uma senha pessoal com pelo menos 6 caracteres.</p>
+        </div>
+        <button id="cpCloseBtn" class="modal-close" type="button" data-close-modal="changePassModal">&times;</button>
+      </div>
+      <form id="changePassForm">
+        <div id="cpCurrentWrap" class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpCurrent">Senha atual</label>
+          <input id="cpCurrent" class="input" type="password" />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpNew">Nova senha (mínimo 6 caracteres)</label>
+          <input id="cpNew" class="input" type="password" minlength="6" required />
+        </div>
+        <div class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="cpConfirm">Confirmar nova senha</label>
+          <input id="cpConfirm" class="input" type="password" minlength="6" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar nova senha</button>
+      </form>
+    </div>
+  </div>
 
-    $("officerForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const id = $("ofId").value;
-      const payload = {
-        id: id || undefined,
-        name: $("ofName").value.trim(),
-        re: $("ofRe").value.trim(),
-        email: $("ofEmail").value.trim(),
-        team: $("ofTeam").value,
-        role: $("ofRole").value,
-        password: id ? undefined : $("ofPass").value
-      };
-      try {
-        await apiCall("saveOfficer", payload);
-        $("officerModal").classList.add("hidden");
-        toast(id ? "Cadastro atualizado." : "Policial cadastrado!");
-        await refreshAllData();
-      } catch (err) { toast(err.message); }
-    };
+  <!-- MODAL: DETALHES DO LANÇAMENTO -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="detailTitle">Detalhes do lançamento</h3>
+          <p id="detailSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="detailModal">&times;</button>
+      </div>
+      <div id="detailBody"></div>
+      <div class="modal-actions" id="detailActions"></div>
+    </div>
+  </div>
 
-    $("resetAdminForm").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await apiCall("adminResetPassword", {
-          id: $("raUserId").value,
-          newPassword: $("raNewPass").value
-        });
-        $("resetAdminModal").classList.add("hidden");
-        toast("Senha temporária atualizada.");
-        await refreshAllData();
-      } catch (err) { toast(err.message); }
-    };
+  <!-- MODAL: CONFIGURAR URL WEB APP -->
+  <div id="configUrlModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Conexão com o Google Apps Script</h3>
+          <p>Informe a URL de implantação (/exec) do seu Web App.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="configUrlModal">&times;</button>
+      </div>
+      <form id="configUrlForm">
+        <div class="field-group" style="margin-bottom:14px;">
+          <label class="field-label" for="cfgWebappUrl">URL do Web App (Apps Script)</label>
+          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" required />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close-modal="configUrlModal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Salvar e testar</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-    $("changePassForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const np = $("cpNew").value;
-      if (np !== $("cpConfirm").value) {
-        toast("As novas senhas não conferem.");
-        return;
-      }
-      try {
-        await apiCall("changePassword", {
-          currentPassword: $("cpCurrent").value,
-          newPassword: np
-        });
-        state.user.mustChangePassword = false;
-        saveSession(state.token, state.user);
-        $("changePassModal").classList.add("hidden");
-        toast("Senha atualizada com sucesso.");
-      } catch (err) { toast(err.message); }
-    };
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    // Planilhas e Configuração
-    $("btnOpenConfigModal").onclick = () => {
-      $("cfgWebappUrl").value = getWebappUrl();
-      $("configUrlModal").classList.remove("hidden");
-    };
-
-    $("configUrlForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const url = $("cfgWebappUrl").value.trim();
-      localStorage.setItem(LS_WEBAPP, url);
-      try {
-        const res = await apiCall("health", {}, { skipAuth: true });
-        $("configUrlModal").classList.add("hidden");
-        toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
-      } catch (err) {
-        toast("Salvo, mas o teste falhou: " + err.message);
-      }
-    };
-
-    $("sheetConfigForm").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await apiCall("saveMonthConfig", {
-          month: state.month,
-          folderId: $("cfgFolderId").value.trim(),
-          templateId: $("cfgTemplateId").value.trim()
-        });
-        toast("Configuração da pasta e modelo salva.");
-        await refreshAllData();
-      } catch (err) { toast(err.message); }
-    };
-
-    $("dailySheetsBody").onclick = async (e) => {
-      const rebuildDate = e.target.closest("[data-rebuild-day]")?.dataset.rebuildDay;
-      if (rebuildDate) {
-        if (!confirm(`Refazer a planilha de ${formatDateBr(rebuildDate)} do zero?\n\nOs números das células de entrada serão apagados e recalculados a partir dos lançamentos do sistema. Edições manuais feitas nessas células serão perdidas.`)) return;
-        try {
-          const res = await apiCall("syncDayToSheet", { date: rebuildDate, rebuild: true });
-          toast(`Planilha de ${formatDateBr(rebuildDate)} refeita (${res.synced || 0} lançamento(s)).`);
-          await refreshAllData();
-        } catch (err) { toast(err.message); }
-        return;
-      }
-      const date = e.target.closest("[data-sync-day]")?.dataset.syncDay;
-      if (!date) return;
-      try {
-        const res = await apiCall("syncDayToSheet", { date });
-        toast(`Dia ${formatDateBr(date)} sincronizado (${res.synced || 0} lançamento(s)).`);
-        await refreshAllData();
-      } catch (err) { toast(err.message); }
-    };
-  }
-
-  // ===== INICIALIZAÇÃO =====
-  window.addEventListener("DOMContentLoaded", async () => {
-    if (!SCHEMA) {
-      // Sem schema.js nada funciona, mas antes o app caía silenciosamente
-      // numa tela de login que nunca logava.
-      showAuthScreen("Erro ao carregar o schema.js. Recarregue a página ou verifique se todos os arquivos foram publicados juntos.", "error");
-      return;
-    }
-    bindEvents();
-    if (!getWebappUrl()) {
-      setConnStatus("warn", "Web App não configurado");
-    }
-    if (loadSession()) {
-      try {
-        const me = await apiCall("me");
-        if (me && me.user) {
-          saveSession(state.token, me.user);
-          await enterApp();
-          return;
-        }
-      } catch (e) {
-        clearSession();
-      }
-    }
-    showAuthScreen();
-  });
-})();
+  <script src="config.js"></script>
+  <script src="schema.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
