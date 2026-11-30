@@ -155,6 +155,13 @@ textarea {
   text-decoration: underline;
 }
 
+.text-btn:focus-visible,
+.link-action:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .auth-alert {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -873,7 +880,7 @@ textarea {
 .chart-bar {
   width: 100%;
   max-width: 20px;
-  background: #ca9a04;
+  background: var(--accent-hover);
   border-radius: 4px 4px 0 0;
   min-height: 2px;
   transition: height 0.25s ease, background 0.15s;
@@ -926,7 +933,7 @@ textarea {
   justify-content: space-between;
   align-items: center;
   padding: 12px 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border);
   font-size: 13.5px;
 }
 
@@ -976,7 +983,7 @@ textarea {
 
 .data-table td {
   padding: 13px 14px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 
@@ -1054,7 +1061,7 @@ textarea {
 
 .activity-acc-body {
   padding: 0 20px 18px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--border);
 }
 
 .ind-section-title {
@@ -1069,7 +1076,7 @@ textarea {
   justify-content: space-between;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--border);
   font-size: 13px;
   gap: 16px;
 }
@@ -1445,5 +1452,16 @@ textarea {
   }
   .user-meta {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }
