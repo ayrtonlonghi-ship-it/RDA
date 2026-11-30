@@ -1325,6 +1325,24 @@
       }
     };
 
+    function isPmEmail(email) {
+      return /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(String(email || "").trim());
+    }
+
+    ["regName", "ofName"].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener("input", () => {
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          el.value = el.value.toUpperCase();
+          if (typeof start === "number" && typeof end === "number") {
+            el.setSelectionRange(start, end);
+          }
+        });
+      }
+    });
+
     $("resetForm").onsubmit = async (e) => {
       e.preventDefault();
       showAuthAlert("");
@@ -1332,9 +1350,13 @@
       btn.disabled = true;
       try {
         if (!state.resetPending) {
+          const resetEmail = $("resetEmail").value.trim().toLowerCase();
+          if (!isPmEmail(resetEmail)) {
+            throw new Error("Informe um e-mail institucional válido (@policiamilitar.sp.gov.br).");
+          }
           await apiCall("requestPasswordReset", {
             re: $("resetRe").value.trim(),
-            email: $("resetEmail").value.trim()
+            email: resetEmail
           }, { skipAuth: true });
           state.resetPending = true;
           $("resetStep2").classList.remove("hidden");
@@ -1365,10 +1387,16 @@
         btn.disabled = true;
         try {
           if (!state.registerPending) {
+            const regName = $("regName").value.trim().toUpperCase();
+            const regEmail = $("regEmail").value.trim().toLowerCase();
+            if (!isPmEmail(regEmail)) {
+              throw new Error("O cadastro aceita apenas e-mail institucional @policiamilitar.sp.gov.br.");
+            }
+            $("regName").value = regName;
             await apiCall("requestRegistrationCode", {
-              name: $("regName").value.trim(),
+              name: regName,
               re: $("regRe").value.trim(),
-              email: $("regEmail").value.trim()
+              email: regEmail
             }, { skipAuth: true });
             state.registerPending = true;
             $("registerStep2").classList.remove("hidden");
@@ -1781,11 +1809,16 @@
     $("officerForm").onsubmit = async (e) => {
       e.preventDefault();
       const id = $("ofId").value;
+      const ofEmail = $("ofEmail").value.trim().toLowerCase();
+      if (ofEmail && !isPmEmail(ofEmail)) {
+        toast("Utilize apenas e-mail institucional @policiamilitar.sp.gov.br.");
+        return;
+      }
       const payload = {
         id: id || undefined,
-        name: $("ofName").value.trim(),
+        name: $("ofName").value.trim().toUpperCase(),
         re: $("ofRe").value.trim(),
-        email: $("ofEmail").value.trim(),
+        email: ofEmail,
         team: $("ofTeam").value,
         role: $("ofRole").value,
         password: id ? undefined : $("ofPass").value
