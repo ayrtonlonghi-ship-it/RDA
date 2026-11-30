@@ -681,6 +681,10 @@
 
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     $("osNumberWrap").classList.toggle("hidden", !cfg.hasOsNumber);
+    // Nas operações, estes campos preenchem o cabeçalho da coluna na planilha diária
+    const precisaCabecalho = op !== "RDA" && !cfg.requiresShift3;
+    document.querySelectorAll("[data-req-op]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho));
+    document.querySelectorAll("[data-req-loc]").forEach(el => el.classList.toggle("hidden", !precisaCabecalho || !!cfg.hasOsNumber));
     $("btnAddBo").classList.toggle("hidden", !cfg.supportsBo);
     if (!cfg.supportsBo) state.formBos = [];
   }
@@ -846,6 +850,13 @@
     const cfg = SCHEMA.ATIVIDADES[op];
     if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
       return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
+    }
+
+    if (cfg && op !== "RDA" && !cfg.requiresShift3) {
+      if (cfg.hasOsNumber && !$("fOsNumber").value.trim()) return "Informe o número da Ordem de Serviço.";
+      if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
+      if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
+      if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
     }
 
     if (op === "RDA") {
