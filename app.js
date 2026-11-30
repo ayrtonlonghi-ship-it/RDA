@@ -1329,7 +1329,7 @@
       return /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(String(email || "").trim());
     }
 
-    ["regName", "ofName"].forEach((id) => {
+    ["regName", "ofName", "regRe", "loginRe", "resetRe", "ofRe"].forEach((id) => {
       const el = $(id);
       if (el) {
         el.addEventListener("input", () => {
