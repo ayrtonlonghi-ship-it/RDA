@@ -14,6 +14,24 @@ window.RDA_SCHEMA = (() => {
     "DELEGADA MATUTINA", "DELEGADA VESPERTINA", "DELEGADA NOTURNA"
   ];
 
+  // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
+  const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+
+  // Equipes por companhia: a 2ª Cia usa a lista completa; as demais usam uma
+  // estrutura genérica até receberem a lista oficial. Edite aqui se necessário.
+  const EQUIPES_2CIA = EQUIPES;
+  const EQUIPES_GENERICAS = ["ADM", "Sv Dia", "1º Pelotão", "2º Pelotão", "3º Pelotão"];
+  const EQUIPES_POR_COMPANHIA = {
+    "1ª Cia": EQUIPES_GENERICAS,
+    "2ª Cia": EQUIPES_2CIA,
+    "3ª Cia": EQUIPES_GENERICAS,
+    "4ª Cia": EQUIPES_GENERICAS,
+    "PTT": ["ADM", "PTT 1", "PTT 2", "PTT 3"]
+  };
+  function equipesDaCompanhia(companhia) {
+    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES_GENERICAS;
+  }
+
   const TURNOS = ["Matutino", "Vespertino", "Noturno"];
 
   const ATIVIDADE_CORES = {
@@ -210,7 +228,7 @@ window.RDA_SCHEMA = (() => {
   };
 
   return {
-    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS,
+    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
     ACTIVITY_ORDER: Object.keys(ATIVIDADES)
   };
