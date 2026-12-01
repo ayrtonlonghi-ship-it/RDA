@@ -29,7 +29,8 @@
     collapsedSections: new Set(),
     selectedLaunchIds: new Set(),
     resetPending: false,
-    registerPending: false
+    registerPending: false,
+    pendingLaunchId: null
   };
 
   // ===== UTILITÁRIOS =====
@@ -149,6 +150,10 @@
     }
 
     if (!data || !data.ok) {
+      if (data && data.code === "mustChangePassword" && state.user) {
+        state.user.mustChangePassword = true;
+        openChangePasswordModal(true);
+      }
       if (data && data.code === "unauthorized" && !opts.skipAuth) {
         clearSession();
         showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
@@ -183,6 +188,23 @@
     return false;
   }
 
+  function logoutAndShow(msg) {
+    const tok = state.token;
+    const url = getWebappUrl();
+    if (tok && url) {
+      try {
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "logout", token: tok }),
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
+    clearSession();
+    showAuthScreen(msg, "info");
+  }
+
   function clearSession() {
     state.token = null;
     state.user = null;
@@ -206,7 +228,7 @@
   }
 
   function switchAuthMode(mode) {
-    ["loginForm", "resetForm", "registerForm", "bootstrapForm"].forEach(id => {
+    ["loginForm", "resetForm", "registerForm"].forEach(id => {
       if ($(id)) $(id).classList.add("hidden");
     });
     if ($(mode)) $(mode).classList.remove("hidden");
@@ -236,10 +258,11 @@
       startNewLaunch();
     }
 
-    await refreshAllData();
     if (state.user && state.user.mustChangePassword) {
       openChangePasswordModal(true);
+      return;
     }
+    await refreshAllData();
   }
 
   function renderUserHeader() {
@@ -316,6 +339,29 @@
   function num(v) {
     const n = Number(v);
     return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function isDejemDelegadaTeam(team) {
+    return /^(DEJEM|DELEGADA)\b/i.test(String(team || ""));
+  }
+
+  // Na aba RDA, equipes DEJEM/DELEGADA só têm um subconjunto de indicadores (o servidor descarta o resto)
+  function sectionsFor(op, team) {
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    if (op !== "RDA" || !isDejemDelegadaTeam(team)) return cfg.sections;
+    const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
+    return cfg.sections.map(sec => ({
+      ...sec,
+      fields: sec.fields.filter(f =>
+        allowed.has(f.id) ||
+        (f.autoTotal && (SCHEMA.TOTAIS[f.id] || []).some(p => allowed.has(p)))
+      )
+    })).filter(sec => sec.fields.length > 0);
+  }
+
+  function within24h(item) {
+    const t = new Date(item && item.createdAt).getTime();
+    return Number.isFinite(t) && (Date.now() - t) < 24 * 3600 * 1000;
   }
 
   function computeLaunchKpis(item) {
@@ -462,7 +508,7 @@
 
   function canDeleteLaunch(item) {
     if (!item || item.deleted) return false;
-    return isAdmin() || (state.user && state.user.re === item.responsavelRe);
+    return isAdmin() || (state.user && state.user.re === item.responsavelRe && within24h(item));
   }
 
   function updateBulkDeleteUI(visibleList) {
@@ -608,6 +654,7 @@
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
   function startNewLaunch() {
     state.editingLaunch = null;
+    state.pendingLaunchId = null;
     state.formValues = {};
     state.formBos = [];
     $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
@@ -759,7 +806,7 @@
 
   function renderMetricSections() {
     const op = $("fOperation").value || "RDA";
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const sections = sectionsFor(op, $("fTeam").value);
     const q = norm($("metricSearch").value);
 
     recalcFormTotals();
@@ -767,7 +814,7 @@
     $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
 
     let totalFilled = 0;
-    const html = cfg.sections.map((sec, idx) => {
+    const html = sections.map((sec, idx) => {
       const secKey = `${op}::${sec.title}`;
       const matchingFields = sec.fields.filter(f => !q || norm(f.label).includes(q) || norm(sec.title).includes(q));
       if (q && !matchingFields.length) return "";
@@ -865,9 +912,8 @@
   }
 
   function collectCleanValues(op) {
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const allowed = new Set();
-    cfg.sections.forEach(s => s.fields.forEach(f => {
+    sectionsFor(op, $("fTeam").value).forEach(s => s.fields.forEach(f => {
       if (!f.lockedInRda && !f.autoTotal) allowed.add(f.id);
     }));
     const clean = {};
@@ -908,7 +954,7 @@
 
     if (op === "RDA") {
       const missing = [];
-      cfg.sections.forEach(s => s.fields.forEach(f => {
+      sectionsFor(op, team).forEach(s => s.fields.forEach(f => {
         if (f.requiredInRda) {
           const val = state.formValues[f.id];
           if (val === undefined || val === "") missing.push(f.label);
@@ -1059,8 +1105,8 @@
     body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
     $("detailBody").innerHTML = body;
 
-    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
-    const canDelete = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe));
+    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && within24h(item)));
+    const canDelete = canDeleteLaunch(item);
 
     const actions = [
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
@@ -1310,8 +1356,6 @@
     if ($("btnBackFromRegister")) {
       $("btnBackFromRegister").onclick = () => switchAuthMode("loginForm");
     }
-    if ($("btnShowBootstrap")) $("btnShowBootstrap").onclick = () => switchAuthMode("bootstrapForm");
-    if ($("btnBackFromBoot")) $("btnBackFromBoot").onclick = () => switchAuthMode("loginForm");
     $("btnShowConfig").onclick = () => {
       $("cfgWebappUrl").value = getWebappUrl();
       $("configUrlModal").classList.remove("hidden");
@@ -1432,34 +1476,10 @@
       };
     }
 
-    if ($("bootstrapForm")) {
-      $("bootstrapForm").onsubmit = async (e) => {
-        e.preventDefault();
-        showAuthAlert("");
-        const btn = $("btnBootSubmit");
-        btn.disabled = true;
-        try {
-          const res = await apiCall("bootstrapAdmin", {
-            name: $("bootName").value.trim(),
-            re: $("bootRe").value.trim(),
-            email: $("bootEmail").value.trim(),
-            password: $("bootPass").value
-          }, { skipAuth: true });
-          saveSession(res.token, res.user);
-          await enterApp();
-          toast("Administrador inicial criado com sucesso!");
-        } catch (err) {
-          showAuthAlert(err.message, "error");
-        } finally {
-          btn.disabled = false;
-        }
-      };
-    }
-
     // Header / Sidebar / Nav
     $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
-    $("btnLogout").onclick = () => { clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
-    $("btnSwitchUser").onclick = () => { clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
+    $("btnLogout").onclick = () => logoutAndShow("Você saiu do sistema.");
+    $("btnSwitchUser").onclick = () => logoutAndShow("Entre com o usuário desejado.");
     $("userProfileBtn").onclick = () => openChangePasswordModal(false);
 
     $("globalMonthPicker").onchange = async (e) => {
@@ -1615,7 +1635,7 @@
     });
 
     // Formulário de lançamento
-    $("fTeam").onchange = () => { applyTeamShiftRules(); saveDraft(); };
+    $("fTeam").onchange = () => { applyTeamShiftRules(); renderMetricSections(); saveDraft(); };
     $("fOperation").onchange = () => {
       if (!state.editingLaunch) {
         state.formValues = {};
@@ -1638,9 +1658,8 @@
       state.formValues[id] = inp.value;
       recalcFormTotals();
       const op = $("fOperation").value;
-      const cfg = SCHEMA.ATIVIDADES[op];
       let filled = 0;
-      cfg.sections.forEach(s => s.fields.forEach(f => {
+      sectionsFor(op, $("fTeam").value).forEach(s => s.fields.forEach(f => {
         if (!f.lockedInRda && !f.autoTotal && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
       }));
       $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
@@ -1738,7 +1757,9 @@
       try {
         const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
         const payload = {
-          id: state.editingLaunch ? state.editingLaunch.id : newLaunchId(),
+          id: state.editingLaunch
+            ? state.editingLaunch.id
+            : (state.pendingLaunchId || (state.pendingLaunchId = newLaunchId())),
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
@@ -1758,6 +1779,7 @@
         const res = await apiCall("submitLaunch", { registro: payload });
         clearDraftForCurrentOp();
         state.editingLaunch = null;
+        state.pendingLaunchId = null;
         state.month = payload.date.slice(0, 7);
         $("globalMonthPicker").value = state.month;
         await refreshAllData();
@@ -1863,6 +1885,7 @@
         saveSession(state.token, state.user);
         $("changePassModal").classList.add("hidden");
         toast("Senha atualizada com sucesso.");
+        await refreshAllData();
       } catch (err) { toast(err.message); }
     };
 
