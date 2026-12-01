@@ -277,24 +277,25 @@
   }
 
   // ===== CARREGAMENTO DE DADOS =====
+  // Consultas em SEQUÊNCIA (não em paralelo): cada requisição executa no Apps Script
+  // e disputa o mesmo cadeado global; em paralelo elas derrubavam umas às outras com
+  // "O bloqueio expirou..." quando o servidor estava processando um envio pesado.
   async function refreshAllData() {
     try {
-      const promises = [
-        apiCall("listLaunches", { month: state.month })
-      ];
-      if (isAdmin()) {
-        promises.push(apiCall("listDailySheets", { month: state.month }));
-        promises.push(apiCall("listOfficers"));
-      }
-      const [launchRes, sheetRes, offRes] = await Promise.all(promises);
+      const launchRes = await apiCall("listLaunches", { month: state.month });
       state.launches = launchRes.launches || [];
-      if (sheetRes) {
-        state.dailySheets = sheetRes.days || [];
-        if (sheetRes.config) state.monthConfig = sheetRes.config;
-      }
-      if (offRes && offRes.officers) state.officers = offRes.officers;
-
       renderCurrentView();
+
+      if (isAdmin()) {
+        const sheetRes = await apiCall("listDailySheets", { month: state.month });
+        if (sheetRes) {
+          state.dailySheets = sheetRes.days || [];
+          if (sheetRes.config) state.monthConfig = sheetRes.config;
+        }
+        const offRes = await apiCall("listOfficers");
+        if (offRes && offRes.officers) state.officers = offRes.officers;
+        renderCurrentView();
+      }
     } catch (err) {
       toast(err.message);
     }
@@ -391,14 +392,14 @@
     if (item.deleted) return `<span class="pill-badge red">Excluído</span>`;
     if (item.driveStatus === "CONCLUIDO" || item.driveStatus === "SINCRONIZADO") {
       if (item.driveUrl) {
-        return `<a href="${esc(item.driveUrl)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Modelo preenchido</a>`;
+        return `<a href="${esc(item.driveUrl)}" target="_blank" rel="noopener" class="pill-badge green" style="text-decoration:none;">Planilha gerada</a>`;
       }
-      return `<span class="pill-badge green">Modelo preenchido</span>`;
+      return `<span class="pill-badge green">Planilha gerada</span>`;
     }
     if (item.driveStatus === "ERRO") {
-      return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro no Drive</span>`;
+      return `<span class="pill-badge red" title="${esc(item.driveError || '')}">Erro na geração</span>`;
     }
-    return `<span class="pill-badge amber">Pendente</span>`;
+    return `<span class="pill-badge amber" title="Salvo no backup da Mestra. Gere a planilha do dia na aba Planilhas.">Aguardando geração</span>`;
   }
 
   // ===== VIEW 1: RESUMO MENSAL =====
@@ -1090,8 +1091,8 @@
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
       `<button class="btn btn-wa" type="button" id="mdlShareWa">WhatsApp</button>`
     ];
-    if (!item.deleted && item.driveStatus !== "CONCLUIDO") {
-      actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Re-sincronizar planilha</button>`);
+    if (!item.deleted && item.driveStatus !== "CONCLUIDO" && isAdmin()) {
+      actions.push(`<button class="btn btn-secondary" type="button" id="mdlRetryDrive">Gerar planilha do dia</button>`);
     }
     if (canEdit) {
       actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
@@ -1113,8 +1114,8 @@
     if ($("mdlRetryDrive")) {
       $("mdlRetryDrive").onclick = async () => {
         try {
-          await apiCall("syncLaunchToSheet", { id: item.id });
-          toast("Planilha diária sincronizada!");
+          const r = await apiCall("syncDayToSheet", { date: item.date });
+          toast(`Planilha do dia gerada (${r.synced || 0} lançamento(s)).`);
           $("detailModal").classList.add("hidden");
           await refreshAllData();
         } catch (err) { toast(err.message); }
@@ -1211,33 +1212,41 @@
     $("cfgMonthCode").textContent = ymCode;
     $("cfgFolderId").value = state.monthConfig.folderId || "";
     $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
+    $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
-      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Nenhum lançamento registrado neste mês ainda. Assim que o primeiro policial enviar um resultado, o dia aparecerá aqui vinculado à planilha no Drive.</div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Nenhum lançamento registrado neste mês ainda. Assim que o primeiro policial enviar um resultado, o dia aparecerá aqui para gerar a planilha.</div></td></tr>`;
       return;
     }
 
     tbody.innerHTML = state.dailySheets.map(d => {
-      const badge = d.pendingCount > 0
-        ? `<span class="pill-badge amber">${d.pendingCount} pendente(s)</span>`
-        : d.errorCount > 0
-          ? `<span class="pill-badge red">${d.errorCount} erro(s)</span>`
-          : `<span class="pill-badge green">Organizado</span>`;
+      const status = d.notGenerated
+        ? `<span class="pill-badge amber">Não gerada</span>`
+        : d.stale
+          ? `<span class="pill-badge red">Desatualizada</span>`
+          : `<span class="pill-badge green">Em dia</span>`;
 
       const linkHtml = d.spreadsheetUrl
         ? `<a href="${esc(d.spreadsheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
-        : `<span class="page-sub">Aguardando criação na pasta do mês</span>`;
+        : `<span class="page-sub">—</span>`;
+
+      const btnGerar = `<button class="btn btn-primary btn-sm" type="button" data-generate-day="${esc(d.date)}">${d.notGenerated ? "Gerar planilha do dia" : "Atualizar planilha"}</button>`;
+      const btnBaixar = d.notGenerated
+        ? `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}" title="Gera e baixa a planilha do dia em .xlsx">Baixar (.xlsx)</button>`
+        : `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}">Baixar (.xlsx)</button>`;
 
       return `
         <tr>
           <td><strong>${formatDateBr(d.date)}</strong></td>
           <td>${linkHtml}</td>
           <td>${formatInt(d.totalCount)}</td>
-          <td>${badge}</td>
+          <td>${status}</td>
           <td>
-            <button class="btn btn-secondary btn-sm" type="button" data-sync-day="${esc(d.date)}">Sincronizar dia</button>
-            ${isAdmin() ? `<button class="btn btn-danger btn-sm" type="button" data-rebuild-day="${esc(d.date)}" title="Apaga os números da planilha do dia e refaz a partir de todos os lançamentos">Refazer do zero</button>` : ""}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${btnGerar}
+              ${btnBaixar}
+            </div>
           </td>
         </tr>
       `;
@@ -1308,6 +1317,52 @@
       a.download = `RDA_2CIA_${date || state.month}.csv`;
       a.click();
     };
+  }
+
+  // ===== DOWNLOADS (planilha do dia .xlsx / dados do mês .csv) =====
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function downloadDayXlsx(date, btn) {
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Preparando..."; }
+    try {
+      const res = await apiCall("exportDayXlsx", { date });
+      if (!res.base64) throw new Error("Resposta sem arquivo do servidor.");
+      const bin = atob(res.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || ("RDA_2CIA_" + date + ".xlsx"));
+      toast("Planilha do dia baixada (.xlsx).");
+      await refreshAllData();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+
+  async function downloadMonthCsv(btn) {
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Preparando..."; }
+    try {
+      const res = await apiCall("exportMonthCsv", { month: state.month });
+      if (!res.csv) throw new Error("Resposta sem dados do servidor.");
+      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + state.month + ".csv"));
+      toast("Dados do mês baixados (CSV — abre no Excel).");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
   }
 
   // ===== EVENTOS =====
@@ -1761,9 +1816,9 @@
         await refreshAllData();
 
         if (res.driveError) {
-          toast("Lançamento salvo no sistema, mas houve aviso na planilha diária: " + res.driveError);
+          toast("Lançamento salvo no backup, mas houve aviso na geração: " + res.driveError);
         } else {
-          toast("Lançamento enviado e organizado na planilha do dia!");
+          toast("Lançamento salvo no backup (Mestra). Gere a planilha do dia na aba Planilhas quando quiser.");
         }
         setView("lancamentos");
         if (res.launch && res.launch.id) openDetailModal(res.launch.id);
@@ -1897,24 +1952,37 @@
     };
 
     $("dailySheetsBody").onclick = async (e) => {
-      const rebuildDate = e.target.closest("[data-rebuild-day]")?.dataset.rebuildDay;
-      if (rebuildDate) {
-        if (!confirm(`Refazer a planilha de ${formatDateBr(rebuildDate)} do zero?\n\nOs números das células de entrada serão apagados e recalculados a partir dos lançamentos do sistema. Edições manuais feitas nessas células serão perdidas.`)) return;
+      const genDate = e.target.closest("[data-generate-day]")?.dataset.generateDay;
+      if (genDate) {
+        const btn = e.target.closest("[data-generate-day]");
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Gerando...";
         try {
-          const res = await apiCall("syncDayToSheet", { date: rebuildDate, rebuild: true });
-          toast(`Planilha de ${formatDateBr(rebuildDate)} refeita (${res.synced || 0} lançamento(s)).`);
+          const res = await apiCall("syncDayToSheet", { date: genDate });
+          if (res.erros && res.erros.length) {
+            toast(`Planilha gerada com ${res.erros.length} erro(s): ${res.erros[0]}`);
+          } else {
+            toast(`Planilha de ${formatDateBr(genDate)} gerada (${res.synced || 0} lançamento(s)).`);
+          }
           await refreshAllData();
-        } catch (err) { toast(err.message); }
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+          btn.textContent = label;
+        }
         return;
       }
-      const date = e.target.closest("[data-sync-day]")?.dataset.syncDay;
-      if (!date) return;
-      try {
-        const res = await apiCall("syncDayToSheet", { date });
-        toast(`Dia ${formatDateBr(date)} sincronizado (${res.synced || 0} lançamento(s)).`);
-        await refreshAllData();
-      } catch (err) { toast(err.message); }
+      const dlDate = e.target.closest("[data-download-day]")?.dataset.downloadDay;
+      if (dlDate) {
+        await downloadDayXlsx(dlDate, e.target.closest("[data-download-day]"));
+        return;
+      }
     };
+
+    if ($("btnExportMonthCsv")) {
+      $("btnExportMonthCsv").onclick = async () => await downloadMonthCsv($("btnExportMonthCsv"));
+    }
   }
 
   // ===== INICIALIZAÇÃO =====
