@@ -8,6 +8,27 @@
   const LS_WEBAPP = "rda2cia_webapp_url";
   const LS_DRAFT_PREFIX = "rda2cia_draft_v1_";
 
+  // Companhias de reserva — usadas se o schema.js carregado for antigo (cache) ou se
+  // a lista não tiver chegado do servidor. Evita que o formulário quebre.
+  const COMPANHIAS_FALLBACK = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+
+  function listaCompanhias() {
+    if (state.companies && state.companies.length) return state.companies;
+    const base = (SCHEMA && SCHEMA.COMPANHIAS) || COMPANHIAS_FALLBACK;
+    return base.map(c => (typeof c === "string" ? { nome: c } : c));
+  }
+
+  function equipesDe(companhia) {
+    if (SCHEMA && typeof SCHEMA.equipesDaCompanhia === "function") {
+      const e = SCHEMA.equipesDaCompanhia(companhia);
+      if (e && e.length) return e;
+    }
+    if (SCHEMA && SCHEMA.EQUIPES_POR_COMPANHIA && SCHEMA.EQUIPES_POR_COMPANHIA[companhia]) {
+      return SCHEMA.EQUIPES_POR_COMPANHIA[companhia];
+    }
+    return SCHEMA.EQUIPES;
+  }
+
   const MONTH_NAMES = [
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
@@ -243,7 +264,10 @@
     $("appShell").classList.remove("hidden");
     renderUserHeader();
     applyRoleVisibility();
-    populateFilterSelects();
+    try { populateFilterSelects(); } catch (err) {
+      // Se os selects falharem (ex.: schema antigo em cache), a aplicação continua abrindo
+      console.warn("populateFilterSelects:", err);
+    }
     $("globalMonthPicker").value = state.month;
 
     if (isAdmin()) {
@@ -321,6 +345,7 @@
       return;
     }
     state.view = viewName;
+    // 1) troca a tela PRIMEIRO — o clique nunca "morre" por erro de renderização
     document.querySelectorAll(".view-panel").forEach(el => {
       el.classList.toggle("hidden", el.id !== `view-${viewName}`);
     });
@@ -328,7 +353,12 @@
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
     $("sidebar").classList.remove("open");
-    renderCurrentView();
+    // 2) renderiza o conteúdo; se algo falhar, mostra o motivo em vez de tela travada
+    try {
+      renderCurrentView();
+    } catch (err) {
+      toast("A tela abriu, mas houve erro ao carregar o conteúdo: " + err.message);
+    }
   }
 
   function renderCurrentView() {
@@ -376,7 +406,7 @@
   }
 
   function populateCompanySelects() {
-    const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+    const comps = listaCompanhias();
     const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany"];
     compSelects.forEach(id => {
       const sel = $(id);
@@ -389,7 +419,7 @@
   }
 
   function populateTeamOptions(sel, companhia) {
-    const equipes = SCHEMA.equipesDaCompanhia(companhia);
+    const equipes = equipesDe(companhia);
     sel.innerHTML = equipes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
   }
 
@@ -397,7 +427,7 @@
     populateCompanySelects();
     const compSel = $("selDailyCompany");
     if (compSel) {
-      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      const comps = listaCompanhias();
       const prev = compSel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
       compSel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
       if (comps.some(c => c.nome === prev)) compSel.value = prev;
@@ -425,7 +455,7 @@
     // Selects do formulário de lançamento e cadastro
     const fCompany = $("fCompany");
     if (fCompany) {
-      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      const comps = listaCompanhias();
       fCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     }
     populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
@@ -434,7 +464,7 @@
     $("fOperation").innerHTML = SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
     const ofCompany = $("ofCompany");
     if (ofCompany) {
-      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      const comps = listaCompanhias();
       ofCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     }
     $("ofTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
@@ -676,6 +706,7 @@
 
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
   function startNewLaunch() {
+    try {
     state.editingLaunch = null;
     state.formValues = {};
     state.formBos = [];
@@ -692,7 +723,7 @@
       $("fCompany").disabled = !isAdmin();
     }
     populateTeamOptions($("fTeam"), compUser);
-    $("fTeam").value = (state.user && SCHEMA.equipesDaCompanhia(compUser).includes(state.user.team)) ? state.user.team : "ADM";
+    $("fTeam").value = (state.user && equipesDe(compUser).includes(state.user.team)) ? state.user.team : "ADM";
     $("fOperation").value = "RDA";
     $("fShift").value = "";
     $("fStartTime").value = "";
@@ -704,6 +735,10 @@
     $("metricSearch").value = "";
 
     loadDraftForCurrentOp();
+    } catch (err) {
+      // Nunca deixa o clique morrer: abre a tela e mostra o motivo
+      toast("Aba abriu, mas houve erro ao preparar o formulário: " + err.message);
+    }
     setView("novo-lancamento");
   }
 
@@ -1278,11 +1313,11 @@
   function renderPlanilhas() {
     const ymCode = state.month.replace("-", "_");
     $("cfgMonthCode").textContent = ymCode;
-    $("cfgFolderId").value = state.monthConfig.folderId || "";
-    $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
-    $("cfgMonthlyTemplateId").value = state.monthConfig.monthlyTemplateId || "";
-    $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
-    const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+    if ($("cfgFolderId")) $("cfgFolderId").value = state.monthConfig.folderId || "";
+    if ($("cfgTemplateId")) $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
+    if ($("cfgMonthlyTemplateId")) $("cfgMonthlyTemplateId").value = state.monthConfig.monthlyTemplateId || "";
+    if ($("cfgMonthLabel")) $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
+    const comps = listaCompanhias();
     const sel = $("selDailyCompany");
     if (sel) {
       const prev = sel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
@@ -1291,10 +1326,12 @@
       state.dailyCompany = sel.value;
     }
     const mensalInfo = state.monthlyInfo;
-    $("monthlyStatus").textContent = mensalInfo
-      ? `Planilha mensal gerada: ${mensalInfo.nome}`
-      : "A planilha mensal compilada ainda não foi gerada para este mês.";
-    $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
+    if ($("monthlyStatus")) {
+      $("monthlyStatus").textContent = mensalInfo
+        ? `Planilha mensal gerada: ${mensalInfo.nome}`
+        : "A planilha mensal compilada ainda não foi gerada para este mês.";
+    }
+    if ($("btnDownloadMonthly")) $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
