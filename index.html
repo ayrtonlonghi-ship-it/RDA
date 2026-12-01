@@ -226,6 +226,10 @@
 
           <div class="filter-bar">
             <div class="field-group">
+              <label class="field-label" for="rmFilterCompany">Companhia</label>
+              <select id="rmFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
               <label class="field-label" for="rmFilterTeam">Equipe</label>
               <select id="rmFilterTeam" class="select"></select>
             </div>
@@ -339,6 +343,10 @@
 
           <div class="filter-bar two-col">
             <div class="field-group">
+              <label class="field-label" for="rgFilterCompany">Companhia</label>
+              <select id="rgFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
               <label class="field-label" for="rgFilterTeam">Equipe</label>
               <select id="rgFilterTeam" class="select"></select>
             </div>
@@ -420,6 +428,10 @@
               <p class="page-sub" style="margin-bottom:14px;">Informe a data em que o serviço começou, mesmo quando terminou no dia seguinte.</p>
 
               <div class="form-grid-4">
+                <div class="field-group">
+                  <label class="field-label" for="fCompany">Companhia <span class="req-star">*</span></label>
+                  <select id="fCompany" class="select" required></select>
+                </div>
                 <div class="field-group">
                   <label class="field-label" for="fDate">Data de início do serviço <span class="req-star">*</span></label>
                   <input id="fDate" class="input" type="date" required />
@@ -537,6 +549,10 @@
           </div>
 
           <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="lcFilterCompany">Companhia</label>
+              <select id="lcFilterCompany" class="select"></select>
+            </div>
             <div class="field-group">
               <label class="field-label" for="lcFilterTeam">Equipe</label>
               <select id="lcFilterTeam" class="select"></select>
@@ -665,8 +681,12 @@
                 <input id="cfgFolderId" class="input" type="text" placeholder="Cole o ID da pasta no Drive" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="cfgTemplateId">ID da planilha modelo da 2ª Cia</label>
-                <input id="cfgTemplateId" class="input" type="text" placeholder="ID do modelo RDA DIARIO 2ª CIA" />
+                <label class="field-label" for="cfgTemplateId">ID da planilha modelo diário padrão</label>
+                <input id="cfgTemplateId" class="input" type="text" placeholder="ID do modelo diário" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfgMonthlyTemplateId">ID da planilha MODELO MENSAL (compilada)</label>
+                <input id="cfgMonthlyTemplateId" class="input" type="text" placeholder="ID do modelo mensal (Excel/Sheets)" />
               </div>
               <div class="field-group" style="justify-content:flex-end;">
                 <button class="btn btn-primary" type="submit">Salvar configuração do mês</button>
@@ -684,10 +704,13 @@
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <button id="btnExportMonthCsv" class="btn btn-primary" type="button">Baixar dados do mês (CSV)</button>
+                <button id="btnGenerateMonthly" class="btn btn-primary" type="button">Gerar planilha mensal</button>
+                <button id="btnDownloadMonthly" class="btn btn-secondary hidden" type="button">Baixar mensal (.xlsx)</button>
+                <button id="btnExportMonthCsv" class="btn btn-secondary" type="button">Baixar dados do mês (CSV)</button>
               </div>
             </div>
-            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. O CSV contém todos os lançamentos do mês (um linha por indicador) e abre direto no Excel. Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo — se o dia ainda não foi gerado, ele será gerado na hora do download.</p>
+            <p class="page-sub" id="monthlyStatus">A planilha mensal compilada ainda não foi gerada para este mês.</p>
+            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. A <strong>planilha mensal</strong> compila todos os lançamentos do mês por companhia (abas 01–31 e Total do modelo do batalhão). O CSV contém todos os lançamentos do mês (uma linha por indicador). Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo.</p>
           </div>
 
           <div class="card">
@@ -696,8 +719,12 @@
                 <div class="accent-bar"></div>
                 <div>
                   <h3>Planilhas por dia do mês</h3>
-                  <p>Gere a planilha formatada do dia quando quiser. Se houver envio ou exclusão depois de gerar, o dia fica marcado como Desatualizada.</p>
+                  <p>Cada companhia tem sua planilha separada. Gere quando quiser — se houver envio ou exclusão depois de gerar, o dia fica marcado como Desatualizada.</p>
                 </div>
+              </div>
+              <div class="field-group" style="min-width:180px;">
+                <label class="field-label" for="selDailyCompany">Companhia</label>
+                <select id="selDailyCompany" class="select"></select>
               </div>
             </div>
             <div class="table-wrap">
@@ -744,6 +771,10 @@
         <div class="field-group" style="margin-bottom:12px;">
           <label class="field-label" for="ofEmail">E-mail para recuperação <span class="req-star">*</span></label>
           <input id="ofEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize o e-mail institucional @policiamilitar.sp.gov.br" placeholder="usuario@policiamilitar.sp.gov.br" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofCompany">Companhia</label>
+          <select id="ofCompany" class="select"></select>
         </div>
         <div class="form-grid-2" style="margin-bottom:12px;">
           <div class="field-group">
