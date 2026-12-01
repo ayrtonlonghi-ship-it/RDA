@@ -805,7 +805,7 @@
 
     recalcFormTotals();
 
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Todos os indicadores são opcionais: preencha apenas o que tiver resultado — campo vazio é tratado como zero. Totais são calculados automaticamente.`;
 
     let totalFilled = 0;
     const html = sections.map((sec, idx) => {
@@ -827,7 +827,6 @@
           ${matchingFields.map(f => {
             const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
             const isLocked = !!f.lockedInRda || !!f.autoTotal;
-            const reqStar = (op === "RDA" && f.requiredInRda) ? `<span class="req-star">*</span>` : "";
             const subNote = f.lockedInRda
               ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
               : f.autoTotal
@@ -836,7 +835,7 @@
             return `
               <div class="metric-item ${isLocked ? "locked" : ""}">
                 <div>
-                  <div class="metric-item-label">${esc(f.label)}${reqStar}</div>
+                  <div class="metric-item-label">${esc(f.label)}</div>
                   ${subNote}
                 </div>
                 <input
@@ -950,21 +949,8 @@
       if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
     }
 
-    if (op === "RDA") {
-      const missing = [];
-      // Considera apenas os campos realmente exibidos (no roteamento DEJEM/DELEGADA
-      // só os indicadores da lista oficial aparecem e são enviados)
-      sectionsFor(op, team).forEach(s => s.fields.forEach(f => {
-        if (f.requiredInRda) {
-          const val = state.formValues[f.id];
-          if (val === undefined || val === "") missing.push(f.label);
-        }
-      }));
-      if (missing.length) {
-        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
-      }
-    }
-
+    // Indicadores numéricos são todos opcionais: campo vazio é tratado como zero.
+    // Preencha apenas o que tiver resultado.
     return null;
   }
 
