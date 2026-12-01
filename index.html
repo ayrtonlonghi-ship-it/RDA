@@ -674,13 +674,29 @@
             </form>
           </div>
 
+          <div id="adminSheetConfigCard2" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Backup na Planilha Mestra e downloads</h3>
+                  <p>Cada envio é gravado automaticamente no backup da Planilha Mestra (abas Banco_de_Dados_RDA e Envios_Codigos). A planilha do dia formatada agora é gerada APENAS quando você clicar — sem gerar a cada envio.</p>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnExportMonthCsv" class="btn btn-primary" type="button">Baixar dados do mês (CSV)</button>
+              </div>
+            </div>
+            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. O CSV contém todos os lançamentos do mês (um linha por indicador) e abre direto no Excel. Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo — se o dia ainda não foi gerado, ele será gerado na hora do download.</p>
+          </div>
+
           <div class="card">
             <div class="card-accent-title">
               <div class="card-accent-left">
                 <div class="accent-bar"></div>
                 <div>
-                  <h3>Organização por dia no mês</h3>
-                  <p>Planilhas geradas ou vinculadas automaticamente por data.</p>
+                  <h3>Planilhas por dia do mês</h3>
+                  <p>Gere a planilha formatada do dia quando quiser. Se houver envio ou exclusão depois de gerar, o dia fica marcado como Desatualizada.</p>
                 </div>
               </div>
             </div>
@@ -691,7 +707,7 @@
                     <th>Data</th>
                     <th>Planilha diária</th>
                     <th>Lançamentos no dia</th>
-                    <th>Sincronização</th>
+                    <th>Status</th>
                     <th>Ações</th>
                   </tr>
                 </thead>
