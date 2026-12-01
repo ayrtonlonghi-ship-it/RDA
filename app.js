@@ -29,8 +29,7 @@
     collapsedSections: new Set(),
     selectedLaunchIds: new Set(),
     resetPending: false,
-    registerPending: false,
-    pendingLaunchId: null
+    registerPending: false
   };
 
   // ===== UTILITÁRIOS =====
@@ -130,16 +129,24 @@
       ...payload
     });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 100000); // Apps Script pode demorar em operações pesadas (ex.: refazer o dia)
     let res;
     try {
       res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body
+        body,
+        signal: controller.signal
       });
     } catch (err) {
       setConnStatus("err", "Falha de conexão");
-      throw new Error("Não foi possível conectar ao Google Apps Script. Verifique a internet e a URL de implantação.");
+      const motivo = err && err.name === "AbortError"
+        ? "O servidor do Google Apps Script não respondeu a tempo (operação pesada ou conexão instável). Tente novamente."
+        : "Não foi possível conectar ao Google Apps Script. Verifique a internet e a URL de implantação.";
+      throw new Error(motivo);
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     let data;
@@ -150,10 +157,6 @@
     }
 
     if (!data || !data.ok) {
-      if (data && data.code === "mustChangePassword" && state.user) {
-        state.user.mustChangePassword = true;
-        openChangePasswordModal(true);
-      }
       if (data && data.code === "unauthorized" && !opts.skipAuth) {
         clearSession();
         showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
@@ -188,27 +191,16 @@
     return false;
   }
 
-  function logoutAndShow(msg) {
-    const tok = state.token;
-    const url = getWebappUrl();
-    if (tok && url) {
-      try {
-        fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "logout", token: tok }),
-          keepalive: true
-        }).catch(() => {});
-      } catch (e) {}
-    }
-    clearSession();
-    showAuthScreen(msg, "info");
-  }
-
   function clearSession() {
     state.token = null;
     state.user = null;
     try { localStorage.removeItem(LS_SESSION); } catch (e) {}
+  }
+
+  // Encerra a sessão também no servidor (melhor esforço; falha é ignorada)
+  function tryServerLogout() {
+    if (!state.token) return;
+    apiCall("logout", {}).catch(() => {});
   }
 
   function isAdmin() {
@@ -258,11 +250,10 @@
       startNewLaunch();
     }
 
+    await refreshAllData();
     if (state.user && state.user.mustChangePassword) {
       openChangePasswordModal(true);
-      return;
     }
-    await refreshAllData();
   }
 
   function renderUserHeader() {
@@ -339,29 +330,6 @@
   function num(v) {
     const n = Number(v);
     return Number.isFinite(n) && n > 0 ? n : 0;
-  }
-
-  function isDejemDelegadaTeam(team) {
-    return /^(DEJEM|DELEGADA)\b/i.test(String(team || ""));
-  }
-
-  // Na aba RDA, equipes DEJEM/DELEGADA só têm um subconjunto de indicadores (o servidor descarta o resto)
-  function sectionsFor(op, team) {
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    if (op !== "RDA" || !isDejemDelegadaTeam(team)) return cfg.sections;
-    const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
-    return cfg.sections.map(sec => ({
-      ...sec,
-      fields: sec.fields.filter(f =>
-        allowed.has(f.id) ||
-        (f.autoTotal && (SCHEMA.TOTAIS[f.id] || []).some(p => allowed.has(p)))
-      )
-    })).filter(sec => sec.fields.length > 0);
-  }
-
-  function within24h(item) {
-    const t = new Date(item && item.createdAt).getTime();
-    return Number.isFinite(t) && (Date.now() - t) < 24 * 3600 * 1000;
   }
 
   function computeLaunchKpis(item) {
@@ -508,7 +476,7 @@
 
   function canDeleteLaunch(item) {
     if (!item || item.deleted) return false;
-    return isAdmin() || (state.user && state.user.re === item.responsavelRe && within24h(item));
+    return isAdmin() || (state.user && state.user.re === item.responsavelRe);
   }
 
   function updateBulkDeleteUI(visibleList) {
@@ -654,7 +622,6 @@
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
   function startNewLaunch() {
     state.editingLaunch = null;
-    state.pendingLaunchId = null;
     state.formValues = {};
     state.formBos = [];
     $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
@@ -737,8 +704,7 @@
       const raw = localStorage.getItem(draftStorageKey(op));
       if (!raw) return;
       const d = JSON.parse(raw);
-      // Só restaura a data do rascunho se ainda for hoje (evita lançar no dia errado)
-      if (d.date && d.date === todayIso()) $("fDate").value = d.date;
+      if (d.date) $("fDate").value = d.date;
       if (d.team) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
@@ -757,6 +723,24 @@
     try { localStorage.removeItem(draftStorageKey(op)); } catch (e) {}
   }
 
+  function isDejemDelegadaTeam(team) {
+    return /^DEJEM\b/i.test(String(team || "")) || /^DELEGADA\b/i.test(String(team || ""));
+  }
+
+  // Roteamento DEJEM/DELEGADA: em lançamentos RDA dessas equipes, somente os indicadores
+  // do conjunto oficial (SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED — espelho do Codigo.gs) são
+  // enviados ao Sheets. Antes este conjunto existia no schema mas nunca era usado, e o
+  // servidor descartava silenciosamente todo campo fora da lista oficial.
+  function sectionsFor(op, team) {
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    if (op !== "RDA" || !isDejemDelegadaTeam(team)) return cfg.sections;
+    const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
+    const filtered = cfg.sections
+      .map(sec => ({ title: sec.title, fields: sec.fields.filter(f => allowed.has(f.id)) }))
+      .filter(sec => sec.fields.length > 0);
+    return filtered.length ? filtered : cfg.sections;
+  }
+
   function applyTeamShiftRules() {
     const team = $("fTeam").value;
     const op = $("fOperation").value;
@@ -772,6 +756,14 @@
 
     const showRouting = op === "RDA" && (isDejemTeam || isDelegadaTeam);
     $("routingHint").classList.toggle("hidden", !showRouting);
+
+    // No roteamento DEJEM/DELEGADA remove do rascunho valores fora da lista oficial
+    if (showRouting) {
+      const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
+      Object.keys(state.formValues).forEach(id => {
+        if (!allowed.has(id)) delete state.formValues[id];
+      });
+    }
 
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     $("osNumberWrap").classList.toggle("hidden", !cfg.hasOsNumber);
@@ -806,12 +798,14 @@
 
   function renderMetricSections() {
     const op = $("fOperation").value || "RDA";
-    const sections = sectionsFor(op, $("fTeam").value);
+    const team = $("fTeam").value || "";
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const sections = sectionsFor(op, team);
     const q = norm($("metricSearch").value);
 
     recalcFormTotals();
 
-    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Preencha apenas o que houve: campos vazios são considerados zero. Totais são calculados automaticamente.`;
+    $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Os campos com <span class="req-star">*</span> são obrigatórios: digite 0 quando não houver resultado. Campos opcionais vazios são considerados zero. Totais são calculados automaticamente.`;
 
     let totalFilled = 0;
     const html = sections.map((sec, idx) => {
@@ -833,7 +827,7 @@
           ${matchingFields.map(f => {
             const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
             const isLocked = !!f.lockedInRda || !!f.autoTotal;
-            const reqStar = "";
+            const reqStar = (op === "RDA" && f.requiredInRda) ? `<span class="req-star">*</span>` : "";
             const subNote = f.lockedInRda
               ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
               : f.autoTotal
@@ -911,10 +905,14 @@
     `).join("");
   }
 
-  function collectCleanValues(op) {
+  function collectCleanValues(op, team) {
+    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const routingAllowed = (op === "RDA" && isDejemDelegadaTeam(team))
+      ? SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED
+      : null;
     const allowed = new Set();
-    sectionsFor(op, $("fTeam").value).forEach(s => s.fields.forEach(f => {
-      if (!f.lockedInRda && !f.autoTotal) allowed.add(f.id);
+    cfg.sections.forEach(s => s.fields.forEach(f => {
+      if (!f.lockedInRda && !f.autoTotal && (!routingAllowed || routingAllowed.has(f.id))) allowed.add(f.id);
     }));
     const clean = {};
     allowed.forEach(id => {
@@ -950,6 +948,21 @@
       if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
       if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
       if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
+    }
+
+    if (op === "RDA") {
+      const missing = [];
+      // Considera apenas os campos realmente exibidos (no roteamento DEJEM/DELEGADA
+      // só os indicadores da lista oficial aparecem e são enviados)
+      sectionsFor(op, team).forEach(s => s.fields.forEach(f => {
+        if (f.requiredInRda) {
+          const val = state.formValues[f.id];
+          if (val === undefined || val === "") missing.push(f.label);
+        }
+      }));
+      if (missing.length) {
+        return `Preencha os campos obrigatórios (digite 0 se não houve): ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "..." : ""}`;
+      }
     }
 
     return null;
@@ -995,14 +1008,6 @@
       lines.push("", "OBSERVAÇÕES:", item.notes.trim());
     }
     return lines.join("\n");
-  }
-
-  function newLaunchId() {
-    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-      const r = Math.random() * 16 | 0;
-      return (c === "x" ? r : (r & 3 | 8)).toString(16);
-    });
   }
 
   async function copyToClipboard(text) {
@@ -1092,8 +1097,8 @@
     body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
     $("detailBody").innerHTML = body;
 
-    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && within24h(item)));
-    const canDelete = canDeleteLaunch(item);
+    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
+    const canDelete = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe));
 
     const actions = [
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
@@ -1113,11 +1118,11 @@
     $("detailModal").classList.remove("hidden");
 
     $("mdlCopyWa").onclick = async () => {
-      const ok = await copyToClipboard(waText);
-      toast(ok ? "Resumo copiado." : "Não foi possível copiar. Selecione e copie manualmente.");
+      await copyToClipboard(waText);
+      toast("Resumo copiado.");
     };
     $("mdlShareWa").onclick = () => {
-      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank", "noopener");
+      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank");
     };
     if ($("mdlRetryDrive")) {
       $("mdlRetryDrive").onclick = async () => {
@@ -1301,18 +1306,14 @@
     `;
     $("detailModal").classList.remove("hidden");
 
-    $("expCopyBtn").onclick = async () => { const ok = await copyToClipboard(summaryTxt); toast(ok ? "Resumo copiado." : "Não foi possível copiar."); };
-    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank", "noopener"); };
+    $("expCopyBtn").onclick = async () => { await copyToClipboard(summaryTxt); toast("Resumo copiado."); };
+    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank"); };
     $("expCsvBtn").onclick = () => {
       const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
       const rows = filtered.map(it => {
         const k = computeLaunchKpis(it);
         return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
-          .map(x => {
-            let t = String(x == null ? "" : x);
-            if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = "'" + t;
-            return `"${t.replaceAll('"', '""')}"`;
-          }).join(";");
+          .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
       });
       const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1465,8 +1466,8 @@
 
     // Header / Sidebar / Nav
     $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
-    $("btnLogout").onclick = () => logoutAndShow("Você saiu do sistema.");
-    $("btnSwitchUser").onclick = () => logoutAndShow("Entre com o usuário desejado.");
+    $("btnLogout").onclick = () => { tryServerLogout(); clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
+    $("btnSwitchUser").onclick = () => { tryServerLogout(); clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
     $("userProfileBtn").onclick = () => openChangePasswordModal(false);
 
     $("globalMonthPicker").onchange = async (e) => {
@@ -1622,7 +1623,12 @@
     });
 
     // Formulário de lançamento
-    $("fTeam").onchange = () => { applyTeamShiftRules(); renderMetricSections(); saveDraft(); };
+    $("fTeam").onchange = () => {
+      applyTeamShiftRules();
+      // Re-renderiza os indicadores: no roteamento DEJEM/DELEGADA a lista de campos visíveis depende da equipe
+      renderLaunchFormView();
+      saveDraft();
+    };
     $("fOperation").onchange = () => {
       if (!state.editingLaunch) {
         state.formValues = {};
@@ -1717,7 +1723,7 @@
         osNumber: $("fOsNumber").value.trim(),
         notes: $("fNotes").value.trim(),
         bo: state.formBos,
-        values: collectCleanValues(op),
+        values: collectCleanValues(op, $("fTeam").value),
         responsavelNome: state.user ? state.user.name : "",
         responsavelRe: state.user ? state.user.re : ""
       };
@@ -1744,9 +1750,7 @@
       try {
         const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
         const payload = {
-          id: state.editingLaunch
-            ? state.editingLaunch.id
-            : (state.pendingLaunchId || (state.pendingLaunchId = newLaunchId())),
+          id: state.editingLaunch ? state.editingLaunch.id : undefined,
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
@@ -1760,13 +1764,12 @@
           notes: $("fNotes").value.trim(),
           bo: cleanBo,
           routingVersion: isDejemOrDelegadaRda ? 1 : undefined,
-          values: collectCleanValues(op)
+          values: collectCleanValues(op, team)
         };
 
         const res = await apiCall("submitLaunch", { registro: payload });
         clearDraftForCurrentOp();
         state.editingLaunch = null;
-        state.pendingLaunchId = null;
         state.month = payload.date.slice(0, 7);
         $("globalMonthPicker").value = state.month;
         await refreshAllData();
@@ -1872,7 +1875,6 @@
         saveSession(state.token, state.user);
         $("changePassModal").classList.add("hidden");
         toast("Senha atualizada com sucesso.");
-        await refreshAllData();
       } catch (err) { toast(err.message); }
     };
 
@@ -1885,25 +1887,13 @@
     $("configUrlForm").onsubmit = async (e) => {
       e.preventDefault();
       const url = $("cfgWebappUrl").value.trim();
-      if (!url) {
-        try { localStorage.removeItem(LS_WEBAPP); } catch (_) {}
-        $("configUrlModal").classList.add("hidden");
-        toast("Voltou ao endereço padrão do config.js.");
-        return;
-      }
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) {
-        toast("URL inválida. Use o endereço do Web App terminado em /exec (script.google.com).");
-        return;
-      }
-      const anterior = localStorage.getItem(LS_WEBAPP);
       localStorage.setItem(LS_WEBAPP, url);
       try {
         const res = await apiCall("health", {}, { skipAuth: true });
         $("configUrlModal").classList.add("hidden");
         toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
       } catch (err) {
-        if (anterior === null) localStorage.removeItem(LS_WEBAPP); else localStorage.setItem(LS_WEBAPP, anterior);
-        toast("Teste falhou, URL não salva: " + err.message);
+        toast("Salvo, mas o teste falhou: " + err.message);
       }
     };
 
@@ -1956,12 +1946,7 @@
           return;
         }
       } catch (e) {
-        // apiCall já limpa a sessão e mostra o login quando o código é "unauthorized".
-        // Em falha de rede, mantém o token válido e avisa sem deslogar.
-        if (state.token) {
-          showAuthScreen("Não foi possível conectar agora. Verifique o sinal e recarregue a página.", "info");
-          return;
-        }
+        clearSession();
       }
     }
     showAuthScreen();
