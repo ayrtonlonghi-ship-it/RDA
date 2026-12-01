@@ -690,7 +690,8 @@
       const raw = localStorage.getItem(draftStorageKey(op));
       if (!raw) return;
       const d = JSON.parse(raw);
-      if (d.date) $("fDate").value = d.date;
+      // Só restaura a data do rascunho se ainda for hoje (evita lançar no dia errado)
+      if (d.date && d.date === todayIso()) $("fDate").value = d.date;
       if (d.team) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
@@ -963,6 +964,14 @@
     return lines.join("\n");
   }
 
+  function newLaunchId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === "x" ? r : (r & 3 | 8)).toString(16);
+    });
+  }
+
   async function copyToClipboard(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -1071,11 +1080,11 @@
     $("detailModal").classList.remove("hidden");
 
     $("mdlCopyWa").onclick = async () => {
-      await copyToClipboard(waText);
-      toast("Resumo copiado.");
+      const ok = await copyToClipboard(waText);
+      toast(ok ? "Resumo copiado." : "Não foi possível copiar. Selecione e copie manualmente.");
     };
     $("mdlShareWa").onclick = () => {
-      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank");
+      window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank", "noopener");
     };
     if ($("mdlRetryDrive")) {
       $("mdlRetryDrive").onclick = async () => {
@@ -1259,14 +1268,18 @@
     `;
     $("detailModal").classList.remove("hidden");
 
-    $("expCopyBtn").onclick = async () => { await copyToClipboard(summaryTxt); toast("Resumo copiado."); };
-    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank"); };
+    $("expCopyBtn").onclick = async () => { const ok = await copyToClipboard(summaryTxt); toast(ok ? "Resumo copiado." : "Não foi possível copiar."); };
+    $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank", "noopener"); };
     $("expCsvBtn").onclick = () => {
       const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
       const rows = filtered.map(it => {
         const k = computeLaunchKpis(it);
         return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
-          .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
+          .map(x => {
+            let t = String(x == null ? "" : x);
+            if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = "'" + t;
+            return `"${t.replaceAll('"', '""')}"`;
+          }).join(";");
       });
       const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1725,7 +1738,7 @@
       try {
         const cleanBo = state.formBos.filter(b => b.vehicle || b.ticket || b.nature || b.station);
         const payload = {
-          id: state.editingLaunch ? state.editingLaunch.id : undefined,
+          id: state.editingLaunch ? state.editingLaunch.id : newLaunchId(),
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
@@ -1862,13 +1875,25 @@
     $("configUrlForm").onsubmit = async (e) => {
       e.preventDefault();
       const url = $("cfgWebappUrl").value.trim();
+      if (!url) {
+        try { localStorage.removeItem(LS_WEBAPP); } catch (_) {}
+        $("configUrlModal").classList.add("hidden");
+        toast("Voltou ao endereço padrão do config.js.");
+        return;
+      }
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) {
+        toast("URL inválida. Use o endereço do Web App terminado em /exec (script.google.com).");
+        return;
+      }
+      const anterior = localStorage.getItem(LS_WEBAPP);
       localStorage.setItem(LS_WEBAPP, url);
       try {
         const res = await apiCall("health", {}, { skipAuth: true });
         $("configUrlModal").classList.add("hidden");
         toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
       } catch (err) {
-        toast("Salvo, mas o teste falhou: " + err.message);
+        if (anterior === null) localStorage.removeItem(LS_WEBAPP); else localStorage.setItem(LS_WEBAPP, anterior);
+        toast("Teste falhou, URL não salva: " + err.message);
       }
     };
 
@@ -1921,7 +1946,12 @@
           return;
         }
       } catch (e) {
-        clearSession();
+        // apiCall já limpa a sessão e mostra o login quando o código é "unauthorized".
+        // Em falha de rede, mantém o token válido e avisa sem deslogar.
+        if (state.token) {
+          showAuthScreen("Não foi possível conectar agora. Verifique o sinal e recarregue a página.", "info");
+          return;
+        }
       }
     }
     showAuthScreen();
