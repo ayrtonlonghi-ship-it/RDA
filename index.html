@@ -25,7 +25,7 @@
         </div>
       </div>
 
-      <div id="authAlert" class="auth-alert hidden" role="alert"></div>
+      <div id="authAlert" class="auth-alert hidden"></div>
 
       <!-- FORMULÁRIO LOGIN -->
       <form id="loginForm">
@@ -65,7 +65,7 @@
           </div>
           <div class="field-group" style="margin-bottom: 14px;">
             <label class="field-label" for="resetNewPass">Nova senha (mínimo 6 caracteres)</label>
-            <input id="resetNewPass" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Nova senha" />
+            <input id="resetNewPass" class="input" type="password" minlength="6" placeholder="Nova senha" />
           </div>
         </div>
         <button id="btnResetSubmit" class="btn btn-primary" type="submit" style="width:100%;">Enviar código por e-mail</button>
@@ -91,11 +91,11 @@
         </div>
         <div class="field-group" style="margin-bottom: 10px;">
           <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
-          <input id="regPass" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Crie uma senha" required />
+          <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" required />
         </div>
         <div class="field-group" style="margin-bottom: 14px;">
           <label class="field-label" for="regPassConfirm">Confirme a senha</label>
-          <input id="regPassConfirm" class="input" type="password" autocomplete="new-password" minlength="6" placeholder="Repita a senha" required />
+          <input id="regPassConfirm" class="input" type="password" minlength="6" placeholder="Repita a senha" required />
         </div>
         <button id="btnRegSubmit" class="btn btn-primary" type="submit" style="width:100%;">Concluir cadastro</button>
         <div class="auth-footer-links">
@@ -465,7 +465,7 @@
               </div>
 
               <div id="routingHint" class="auth-alert info hidden" style="margin-top:12px;margin-bottom:0;">
-                Lançamento RDA para equipe DEJEM/DELEGADA: só os indicadores exibidos abaixo entram na planilha do dia. Os de trânsito (abordados, autuações, etilômetro, fiscalizações e remoções) vão para a aba da operação; os demais (efetivo, viaturas e ocorrências criminais/apreensões) vão para a aba RDA.
+                Lançamento RDA para equipe DEJEM/DELEGADA: somente os indicadores exibidos abaixo são enviados ao Sheets. Os de trânsito (abordados, autuações, etilômetro, fiscalizações e remoções) vão para a aba da operação, na coluna do turno; pontos de estacionamento, efetivo, viaturas, AIIPPP e ocorrências criminais/apreensões vão para a coluna da equipe na aba RDA. Os demais campos ficam ocultos para essas equipes.
               </div>
             </div>
 
@@ -483,7 +483,7 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                 </svg>
-                <input id="metricSearch" class="input" aria-label="Buscar indicador" type="text" placeholder="Buscar indicador: autuação, veículo, etilômetro..." />
+                <input id="metricSearch" class="input" type="text" placeholder="Buscar indicador: autuação, veículo, etilômetro..." />
               </div>
 
               <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
@@ -556,7 +556,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input id="lcSearch" class="input" aria-label="Buscar lançamentos" type="text" placeholder="Buscar nome, identificação, equipe ou local" />
+            <input id="lcSearch" class="input" type="text" placeholder="Buscar nome, identificação, equipe ou local" />
           </div>
 
           <label class="checkbox-inline">
@@ -612,7 +612,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
               </svg>
-              <input id="officerSearch" class="input" aria-label="Buscar policial" type="text" placeholder="Digite o nome ou identificação do policial..." />
+              <input id="officerSearch" class="input" type="text" placeholder="Digite o nome ou identificação do policial..." />
             </div>
 
             <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
@@ -726,8 +726,8 @@
           <input id="ofRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
         </div>
         <div class="field-group" style="margin-bottom:12px;">
-          <label class="field-label" for="ofEmail">E-mail para recuperação</label>
-          <input id="ofEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize o e-mail institucional @policiamilitar.sp.gov.br" placeholder="usuario@policiamilitar.sp.gov.br" />
+          <label class="field-label" for="ofEmail">E-mail para recuperação <span class="req-star">*</span></label>
+          <input id="ofEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize o e-mail institucional @policiamilitar.sp.gov.br" placeholder="usuario@policiamilitar.sp.gov.br" required />
         </div>
         <div class="form-grid-2" style="margin-bottom:12px;">
           <div class="field-group">
@@ -744,7 +744,7 @@
         </div>
         <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
           <label class="field-label" for="ofPass">Senha temporária (mínimo de 6 caracteres)</label>
-          <input id="ofPass" class="input" type="password" autocomplete="new-password" minlength="6" />
+          <input id="ofPass" class="input" type="password" minlength="6" />
         </div>
         <button id="ofSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;">Cadastrar policial</button>
       </form>
@@ -765,7 +765,7 @@
         <input id="raUserId" type="hidden" />
         <div class="field-group" style="margin-bottom:14px;">
           <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 6 caracteres)</label>
-          <input id="raNewPass" class="input" type="password" autocomplete="new-password" minlength="6" required />
+          <input id="raNewPass" class="input" type="password" minlength="6" required />
         </div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Salvar senha temporária</button>
       </form>
@@ -785,15 +785,15 @@
       <form id="changePassForm">
         <div id="cpCurrentWrap" class="field-group" style="margin-bottom:12px;">
           <label class="field-label" for="cpCurrent">Senha atual</label>
-          <input id="cpCurrent" class="input" type="password" autocomplete="current-password" />
+          <input id="cpCurrent" class="input" type="password" />
         </div>
         <div class="field-group" style="margin-bottom:12px;">
           <label class="field-label" for="cpNew">Nova senha (mínimo 6 caracteres)</label>
-          <input id="cpNew" class="input" type="password" autocomplete="new-password" minlength="6" required />
+          <input id="cpNew" class="input" type="password" minlength="6" required />
         </div>
         <div class="field-group" style="margin-bottom:16px;">
           <label class="field-label" for="cpConfirm">Confirmar nova senha</label>
-          <input id="cpConfirm" class="input" type="password" autocomplete="new-password" minlength="6" required />
+          <input id="cpConfirm" class="input" type="password" minlength="6" required />
         </div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Salvar nova senha</button>
       </form>
@@ -828,7 +828,7 @@
       <form id="configUrlForm">
         <div class="field-group" style="margin-bottom:14px;">
           <label class="field-label" for="cfgWebappUrl">URL do Web App (Apps Script)</label>
-          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec (vazio = padrão)" />
+          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" required />
         </div>
         <div class="modal-actions">
           <button class="btn btn-secondary" type="button" data-close-modal="configUrlModal">Cancelar</button>
