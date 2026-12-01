@@ -1216,7 +1216,7 @@
     if ($("mdlRetryDrive")) {
       $("mdlRetryDrive").onclick = async () => {
         try {
-          const r = await apiCall("syncDayToSheet", { date: item.date });
+          const r = await apiCall("syncDayToSheet", { date: item.date, company: item.company });
           toast(`Planilha do dia gerada (${r.synced || 0} lançamento(s)).`);
           $("detailModal").classList.add("hidden");
           await refreshAllData();
@@ -1457,7 +1457,7 @@
     const label = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Preparando..."; }
     try {
-      const res = await apiCall("exportDayXlsx", { date });
+      const res = await apiCall("exportDayXlsx", { date, company: state.dailyCompany });
       if (!res.base64) throw new Error("Resposta sem arquivo do servidor.");
       const bin = atob(res.base64);
       const bytes = new Uint8Array(bin.length);
@@ -1493,7 +1493,7 @@
     const label = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Preparando..."; }
     try {
-      const res = await apiCall("exportDayCsv", { date });
+      const res = await apiCall("exportDayCsv", { date, company: state.dailyCompany });
       if (!res.csv) throw new Error("Resposta sem dados do servidor.");
       triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + date + ".csv"));
       toast("Dados do dia baixados (CSV — abre no Excel).");
@@ -2112,7 +2112,7 @@
         btn.disabled = true;
         btn.textContent = "Gerando...";
         try {
-          const res = await apiCall("syncDayToSheet", { date: genDate });
+          const res = await apiCall("syncDayToSheet", { date: genDate, company: state.dailyCompany });
           if (res.erros && res.erros.length) {
             toast(`Planilha gerada com ${res.erros.length} erro(s): ${res.erros[0]}`);
           } else {
