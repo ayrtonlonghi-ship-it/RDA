@@ -293,7 +293,6 @@ textarea {
   color: var(--text-light);
   font-size: 13px;
   font-weight: 700;
-  outline: none;
   cursor: pointer;
   padding: 0;
   color-scheme: dark;
@@ -681,7 +680,7 @@ textarea {
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: 16px; /* evita zoom automático no iOS */
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
@@ -1464,4 +1463,22 @@ textarea {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Foco visível (teclado) */
+.month-picker-input:focus-visible,
+button:focus-visible,
+a:focus-visible,
+.link-action:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.35);
+}
+@media (max-width: 760px) {
+  .select, .textarea, .input { font-size: 16px; }
 }
