@@ -1235,6 +1235,7 @@
       const btnBaixar = d.notGenerated
         ? `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}" title="Gera e baixa a planilha do dia em .xlsx">Baixar (.xlsx)</button>`
         : `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}">Baixar (.xlsx)</button>`;
+      const btnCsv = `<button class="btn btn-secondary btn-sm" type="button" data-download-day-csv="${esc(d.date)}" title="Baixa os dados do dia em CSV (abre no Excel)">Baixar (CSV)</button>`;
 
       return `
         <tr>
@@ -1246,6 +1247,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               ${btnGerar}
               ${btnBaixar}
+              ${btnCsv}
             </div>
           </td>
         </tr>
@@ -1344,7 +1346,9 @@
       toast("Planilha do dia baixada (.xlsx).");
       await refreshAllData();
     } catch (err) {
-      toast(err.message);
+      // Fallback: oferece o download em CSV (sempre funciona, sai dos dados do backup)
+      const querCsv = confirm("O download da planilha formatada (.xlsx) falhou:\n" + err.message + "\n\nBaixar os dados do dia em CSV (abre no Excel)?");
+      if (querCsv) await downloadDayCsv(date, null);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
@@ -1358,6 +1362,21 @@
       if (!res.csv) throw new Error("Resposta sem dados do servidor.");
       triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + state.month + ".csv"));
       toast("Dados do mês baixados (CSV — abre no Excel).");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+
+  async function downloadDayCsv(date, btn) {
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Preparando..."; }
+    try {
+      const res = await apiCall("exportDayCsv", { date });
+      if (!res.csv) throw new Error("Resposta sem dados do servidor.");
+      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + date + ".csv"));
+      toast("Dados do dia baixados (CSV — abre no Excel).");
     } catch (err) {
       toast(err.message);
     } finally {
@@ -1976,6 +1995,11 @@
       const dlDate = e.target.closest("[data-download-day]")?.dataset.downloadDay;
       if (dlDate) {
         await downloadDayXlsx(dlDate, e.target.closest("[data-download-day]"));
+        return;
+      }
+      const dlCsvDate = e.target.closest("[data-download-day-csv]")?.dataset.downloadDayCsv;
+      if (dlCsvDate) {
+        await downloadDayCsv(dlCsvDate, e.target.closest("[data-download-day-csv]"));
         return;
       }
     };
