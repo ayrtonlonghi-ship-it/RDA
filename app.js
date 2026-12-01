@@ -18,6 +18,8 @@
     user: null,
     month: currentYearMonth(),
     view: "resumo-mensal",
+    companies: [],
+    dailyCompany: "",
     launches: [],
     officers: [],
     dailySheets: [],
@@ -263,7 +265,7 @@
     $("userDisplayName").textContent = name;
     $("userDisplaySub").textContent = `${state.user.re} · ${state.user.role}`;
     $("bannerUserName").textContent = `Você está lançando como ${name}`;
-    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.team}`;
+    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team}`;
   }
 
   function applyRoleVisibility() {
@@ -284,13 +286,24 @@
     try {
       const launchRes = await apiCall("listLaunches", { month: state.month });
       state.launches = launchRes.launches || [];
+      try {
+        const compRes = await apiCall("listCompanies");
+        if (compRes && compRes.companies) state.companies = compRes.companies;
+      } catch (e) {}
       renderCurrentView();
+      populateCompanySelects();
 
       if (isAdmin()) {
-        const sheetRes = await apiCall("listDailySheets", { month: state.month });
+        const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
         if (sheetRes) {
           state.dailySheets = sheetRes.days || [];
           if (sheetRes.config) state.monthConfig = sheetRes.config;
+        }
+        try {
+          const monthlyRes = await apiCall("getMonthlyInfo", { month: state.month });
+          state.monthlyInfo = monthlyRes && monthlyRes.info ? monthlyRes.info : null;
+        } catch (e) {
+          state.monthlyInfo = null;
         }
         const offRes = await apiCall("listOfficers");
         if (offRes && offRes.officers) state.officers = offRes.officers;
@@ -344,12 +357,13 @@
     return { autuacoes, veicFisc, veicRem, ocorrencias, efetivo, viaturas };
   }
 
-  function filterLaunches({ team, activity, date, search, includeDeleted }) {
+  function filterLaunches({ team, activity, date, search, includeDeleted, company }) {
     const q = norm(search);
     const myRe = !isAdmin() && state.user ? norm(state.user.re) : "";
     return state.launches.filter(item => {
       if (myRe && norm(item.responsavelRe) !== myRe) return false;
       if (!includeDeleted && item.deleted) return false;
+      if (company && company !== "ALL" && (item.company || "2ª Cia") !== company) return false;
       if (team && team !== "ALL" && item.team !== team) return false;
       if (activity && activity !== "ALL" && item.operation !== activity) return false;
       if (date && item.date !== date) return false;
@@ -361,7 +375,35 @@
     });
   }
 
+  function populateCompanySelects() {
+    const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany"];
+    compSelects.forEach(id => {
+      const sel = $(id);
+      if (!sel) return;
+      const prev = sel.value || "ALL";
+      sel.innerHTML = `<option value="ALL">Todas as companhias</option>` +
+        comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      sel.value = prev;
+    });
+  }
+
+  function populateTeamOptions(sel, companhia) {
+    const equipes = SCHEMA.equipesDaCompanhia(companhia);
+    sel.innerHTML = equipes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  }
+
   function populateFilterSelects() {
+    populateCompanySelects();
+    const compSel = $("selDailyCompany");
+    if (compSel) {
+      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      const prev = compSel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
+      compSel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      if (comps.some(c => c.nome === prev)) compSel.value = prev;
+      state.dailyCompany = compSel.value;
+    }
+
     const teamSelects = ["rmFilterTeam", "rgFilterTeam", "lcFilterTeam"];
     teamSelects.forEach(id => {
       const sel = $(id);
@@ -381,10 +423,20 @@
     });
 
     // Selects do formulário de lançamento e cadastro
-    $("fTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+    const fCompany = $("fCompany");
+    if (fCompany) {
+      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      fCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+    }
+    populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
     $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
       SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
     $("fOperation").innerHTML = SCHEMA.ACTIVITY_ORDER.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+    const ofCompany = $("ofCompany");
+    if (ofCompany) {
+      const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+      ofCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+    }
     $("ofTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
   }
 
@@ -407,7 +459,8 @@
     const team = $("rmFilterTeam").value || "ALL";
     const activity = $("rmFilterActivity").value || "ALL";
     const date = $("rmFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
+    const company = $("rmFilterCompany") ? ($("rmFilterCompany").value || "ALL") : "ALL";
+    const filtered = filterLaunches({ team, activity, date, company, includeDeleted: false });
 
     const teamTxt = team === "ALL" ? "Todas as equipes" : team;
     $("rmSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}`;
@@ -505,7 +558,7 @@
 
     tbody.innerHTML = list.map(item => {
       const k = computeLaunchKpis(item);
-      const metaSub = `${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
+      const metaSub = `${item.company || "2ª Cia"} · ${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
       const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
       const deletable = canDeleteLaunch(item);
       const checked = state.selectedLaunchIds.has(item.id) ? "checked" : "";
@@ -540,7 +593,8 @@
   function renderResumoGeral() {
     const team = $("rgFilterTeam").value || "ALL";
     const date = $("rgFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity: "ALL", date, includeDeleted: false });
+    const company = $("rgFilterCompany") ? ($("rgFilterCompany").value || "ALL") : "ALL";
+    const filtered = filterLaunches({ team, activity: "ALL", date, company, includeDeleted: false });
 
     const teamTxt = team === "ALL" ? "Todas as equipes" : team;
     const dateTxt = date ? ` · ${formatDateBr(date)}` : "";
@@ -632,7 +686,13 @@
     $("fOperation").disabled = false;
 
     $("fDate").value = todayIso();
-    $("fTeam").value = (state.user && SCHEMA.EQUIPES.includes(state.user.team)) ? state.user.team : "ADM";
+    const compUser = state.user && state.user.companhia ? state.user.companhia : "2ª Cia";
+    if ($("fCompany")) {
+      $("fCompany").value = compUser;
+      $("fCompany").disabled = !isAdmin();
+    }
+    populateTeamOptions($("fTeam"), compUser);
+    $("fTeam").value = (state.user && SCHEMA.equipesDaCompanhia(compUser).includes(state.user.team)) ? state.user.team : "ADM";
     $("fOperation").value = "RDA";
     $("fShift").value = "";
     $("fStartTime").value = "";
@@ -658,6 +718,11 @@
     $("btnCancelEdit").classList.remove("hidden");
 
     $("fDate").value = launch.date || todayIso();
+    if ($("fCompany")) {
+      $("fCompany").value = launch.company || (state.user && state.user.companhia) || "2ª Cia";
+      $("fCompany").disabled = !isAdmin();
+    }
+    populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
     $("fTeam").value = launch.team || "ADM";
     $("fOperation").value = launch.operation || "RDA";
     $("fOperation").disabled = true; // preserva chave única no Sheets diário
@@ -960,8 +1025,9 @@
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
     const lines = [
-      item.version > 1 ? "RDA DIÁRIO 2ª CIA — RETIFICADO" : "RDA DIÁRIO 2ª CIA",
+      item.version > 1 ? "RDA DIÁRIO — RETIFICADO" : "RDA DIÁRIO",
       `Data: ${formatDateBr(item.date)}`,
+      `Companhia: ${item.company || "2ª Cia"}`,
       `Equipe: ${item.team}`,
       `Turno: ${item.shift}`,
       `Atividade: ${op}`,
@@ -1019,11 +1085,12 @@
     const date = $("lcFilterDate").value || "";
     const search = $("lcSearch").value || "";
     const showDeleted = $("lcShowDeleted").checked;
+    const company = $("lcFilterCompany") ? ($("lcFilterCompany").value || "ALL") : "ALL";
 
     const deletedCount = state.launches.filter(x => x.deleted).length;
     $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${deletedCount})`;
 
-    const filtered = filterLaunches({ team, activity, date, search, includeDeleted: showDeleted });
+    const filtered = filterLaunches({ team, activity, date, search, company, includeDeleted: showDeleted });
     $("lcCountTitle").textContent = `${filtered.length} ${filtered.length === 1 ? "lançamento encontrado" : "lançamentos encontrados"}`;
     $("lcMonthPill").textContent = formatMonthLabel(state.month);
 
@@ -1186,6 +1253,7 @@
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
     $("ofTeam").value = officer ? officer.team : "ADM";
+    if ($("ofCompany")) $("ofCompany").value = officer ? (officer.companhia || "2ª Cia") : "2ª Cia";
     $("ofRole").value = officer ? officer.role : "Policial";
     $("ofPass").value = "";
 
@@ -1212,7 +1280,21 @@
     $("cfgMonthCode").textContent = ymCode;
     $("cfgFolderId").value = state.monthConfig.folderId || "";
     $("cfgTemplateId").value = state.monthConfig.templateId || CFG.TEMPLATE_SPREADSHEET_ID || "";
+    $("cfgMonthlyTemplateId").value = state.monthConfig.monthlyTemplateId || "";
     $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
+    const comps = state.companies.length ? state.companies : SCHEMA.COMPANHIAS.map(c => ({ nome: c }));
+    const sel = $("selDailyCompany");
+    if (sel) {
+      const prev = sel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
+      sel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      if (comps.some(c => c.nome === prev)) sel.value = prev;
+      state.dailyCompany = sel.value;
+    }
+    const mensalInfo = state.monthlyInfo;
+    $("monthlyStatus").textContent = mensalInfo
+      ? `Planilha mensal gerada: ${mensalInfo.nome}`
+      : "A planilha mensal compilada ainda não foi gerada para este mês.";
+    $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
@@ -1273,7 +1355,8 @@
     const team = $("rmFilterTeam").value || "ALL";
     const activity = $("rmFilterActivity").value || "ALL";
     const date = $("rmFilterDate").value || "";
-    const filtered = filterLaunches({ team, activity, date, includeDeleted: false });
+    const company = $("rmFilterCompany") ? ($("rmFilterCompany").value || "ALL") : "ALL";
+    const filtered = filterLaunches({ team, activity, date, company, includeDeleted: false });
 
     const title = date ? `Resumo do dia ${formatDateBr(date)}` : `Resumo de ${formatMonthLabel(state.month)}`;
     let aut = 0, fisc = 0, rem = 0, ocor = 0, ef = 0, vtr = 0;
@@ -1283,8 +1366,8 @@
     });
 
     const summaryTxt = [
-      `RDA 2ª CIA · 1º BPTRAN — ${title.toUpperCase()}`,
-      `Filtro equipe: ${team === "ALL" ? "Todas" : team} | Atividade: ${activity === "ALL" ? "Todas" : activity}`,
+      `RDA · 1º BPTRAN — ${title.toUpperCase()}`,
+      `Filtro companhia: ${company === "ALL" ? "Todas" : company} | Equipe: ${team === "ALL" ? "Todas" : team} | Atividade: ${activity === "ALL" ? "Todas" : activity}`,
       `Lançamentos: ${filtered.length}`,
       `Autuações: ${aut}`,
       `Veículos fiscalizados: ${fisc}`,
@@ -1683,6 +1766,16 @@
     });
 
     // Formulário de lançamento
+    if ($("fCompany")) {
+      $("fCompany").onchange = () => {
+        // Equipes mudam por companhia; zera a equipe e limpa rascunho da operação
+        populateTeamOptions($("fTeam"), $("fCompany").value);
+        $("fTeam").value = "";
+        clearDraftForCurrentOp();
+        applyTeamShiftRules();
+        renderLaunchFormView();
+      };
+    }
     $("fTeam").onchange = () => {
       applyTeamShiftRules();
       // Re-renderiza os indicadores: no roteamento DEJEM/DELEGADA a lista de campos visíveis depende da equipe
@@ -1801,6 +1894,7 @@
 
       const op = $("fOperation").value;
       const team = $("fTeam").value;
+      const company = $("fCompany") ? $("fCompany").value : (state.user && state.user.companhia) || "2ª Cia";
       const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
 
       const btn = $("btnSubmitLaunch");
@@ -1814,6 +1908,7 @@
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
+          company,
           shift: $("fShift").value,
           operation: op,
           startTime: $("fStartTime").value,
@@ -1895,6 +1990,7 @@
         re: $("ofRe").value.trim(),
         email: ofEmail,
         team: $("ofTeam").value,
+        company: $("ofCompany") ? $("ofCompany").value : undefined,
         role: $("ofRole").value,
         password: id ? undefined : $("ofPass").value
       };
@@ -1963,7 +2059,8 @@
         await apiCall("saveMonthConfig", {
           month: state.month,
           folderId: $("cfgFolderId").value.trim(),
-          templateId: $("cfgTemplateId").value.trim()
+          templateId: $("cfgTemplateId").value.trim(),
+          monthlyTemplateId: $("cfgMonthlyTemplateId") ? $("cfgMonthlyTemplateId").value.trim() : ""
         });
         toast("Configuração da pasta e modelo salva.");
         await refreshAllData();
@@ -2006,6 +2103,60 @@
 
     if ($("btnExportMonthCsv")) {
       $("btnExportMonthCsv").onclick = async () => await downloadMonthCsv($("btnExportMonthCsv"));
+    }
+
+    if ($("selDailyCompany")) {
+      $("selDailyCompany").onchange = async (e) => {
+        state.dailyCompany = e.target.value;
+        if (isAdmin()) {
+          try {
+            const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
+            state.dailySheets = sheetRes.days || [];
+            renderCurrentView();
+          } catch (err) { toast(err.message); }
+        }
+      };
+    }
+
+    if ($("btnGenerateMonthly")) {
+      $("btnGenerateMonthly").onclick = async () => {
+        const btn = $("btnGenerateMonthly");
+        btn.disabled = true;
+        btn.textContent = "Gerando...";
+        try {
+          const res = await apiCall("generateMonthly", { month: state.month });
+          toast(`Planilha mensal compilada gerada (${res.dias || 0} dias, ${res.lancamentos || 0} lançamento(s)).`);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+          btn.textContent = "Gerar planilha mensal";
+        }
+        return;
+      };
+    }
+
+    if ($("btnDownloadMonthly")) {
+      $("btnDownloadMonthly").onclick = async () => {
+        const btn = $("btnDownloadMonthly");
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Preparando...";
+        try {
+          const res = await apiCall("exportMonthlyXlsx", { month: state.month });
+          if (!res.base64) throw new Error("Resposta sem arquivo do servidor.");
+          const bin = atob(res.base64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || ("RDA_MENSAL_" + state.month + ".xlsx"));
+          toast("Planilha mensal baixada (.xlsx).");
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      };
     }
   }
 
