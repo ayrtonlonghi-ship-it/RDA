@@ -1730,3 +1730,7 @@ body.pub-mode #publicScreen { display: block !important; }
 @media (max-width: 820px) {
   .company-config-table .input { min-width: 140px; }
 }
+.tpl-check-id { font-size: 11px; word-break: break-all; color: #475569; }
+.tpl-check-msg { margin-top: 4px; max-width: 320px; white-space: normal; }
+.pub-company-field { max-width: 360px; margin-bottom: 14px; }
+.pub-company-field select { font-weight: 700; }
