@@ -5,31 +5,29 @@
 // OBRIGATORIEDADE: NENHUM indicador numérico é obrigatório no RDA (decisão da unidade).
 // Campo vazio é tratado como zero — preencha apenas o que tiver resultado.
 window.RDA_SCHEMA = (() => {
+  // Equipes/pelotões: MESMA lista para TODAS as companhias.
+  // DEJEM e DELEGADA saíram desta lista: esses serviços são lançados pelo
+  // acesso público "Delegada/Dejem — acesso sem login" na tela de login.
   const EQUIPES = [
     "ADM", "Sv Dia",
     "1º Pelotão", "1º Intermediário", "2º Pelotão", "2º Intermediário",
     "3º Pelotão", "4º Pelotão",
-    "5x2 Matutino", "5x2 Vespertino",
-    "DEJEM Matutina", "DEJEM Vespertina", "DEJEM Noturna",
-    "DELEGADA MATUTINA", "DELEGADA VESPERTINA", "DELEGADA NOTURNA"
+    "5x2 Matutino", "5x2 Vespertino"
   ];
 
   // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
   const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
 
-  // Equipes por companhia: a 2ª Cia usa a lista completa; as demais usam uma
-  // estrutura genérica até receberem a lista oficial. Edite aqui se necessário.
-  const EQUIPES_2CIA = EQUIPES;
-  const EQUIPES_GENERICAS = ["ADM", "Sv Dia", "1º Pelotão", "2º Pelotão", "3º Pelotão"];
+  // Todas as companhias usam a MESMA lista de pelotões (v3.9.5).
   const EQUIPES_POR_COMPANHIA = {
-    "1ª Cia": EQUIPES_GENERICAS,
-    "2ª Cia": EQUIPES_2CIA,
-    "3ª Cia": EQUIPES_GENERICAS,
-    "4ª Cia": EQUIPES_GENERICAS,
-    "PTT": ["ADM", "PTT 1", "PTT 2", "PTT 3"]
+    "1ª Cia": EQUIPES,
+    "2ª Cia": EQUIPES,
+    "3ª Cia": EQUIPES,
+    "4ª Cia": EQUIPES,
+    "PTT": EQUIPES
   };
   function equipesDaCompanhia(companhia) {
-    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES_GENERICAS;
+    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;
   }
 
   const TURNOS = ["Matutino", "Vespertino", "Noturno"];
