@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=397" />
+  <link rel="stylesheet" href="styles.css?v=396" />
 </head>
-<body data-active-screen="auth">
+<body>
 
   <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
   <section id="authScreen" class="auth-screen">
@@ -53,7 +53,7 @@
       </form>
 
       <!-- FORMULÁRIO RECUPERAÇÃO DE SENHA -->
-      <form id="resetForm" class="hidden" hidden>
+      <form id="resetForm" class="hidden">
         <p class="auth-subtitle">Informe sua identificação funcional e e-mail cadastrado para receber o código de recuperação. Se o código não chegar, verifique a caixa de spam ou procure o Administrador.</p>
         <div class="field-group" style="margin-bottom: 12px;">
           <label class="field-label" for="resetRe">Identificação funcional (RE)</label>
@@ -80,7 +80,7 @@
       </form>
 
       <!-- FORMULÁRIO CADASTRO DE NOVO USUÁRIO -->
-      <form id="registerForm" class="hidden" hidden>
+      <form id="registerForm" class="hidden">
         <p class="auth-subtitle">Preencha seus dados institucionais e crie sua senha. Após o cadastro, o Administrador ativa o seu acesso.</p>
         <div class="field-group" style="margin-bottom: 10px;">
           <label class="field-label" for="regName">Nome completo</label>
@@ -115,7 +115,7 @@
   </section>
 
   <!-- ACESSO PÚBLICO DELEGADA/DEJEM (sem login) -->
-  <section id="publicoDejemScreen" class="auth-screen hidden" hidden>
+  <section id="publicoDejemScreen" class="auth-screen hidden">
     <div class="auth-card" style="max-width:900px;">
       <div class="auth-brand">
         <div class="brand-icon brand-icon-dark" aria-hidden="true">
@@ -157,25 +157,25 @@
           <div style="padding:14px 16px;">
             <div class="form-grid-2">
               <div class="field-group">
-                <label class="field-label" for="pdNome">Nome completo do responsável <span class="req-star">*</span></label>
-                <input id="pdNome" class="input" type="text" placeholder="Ex.: JOÃO DA SILVA" style="text-transform:uppercase;" required />
+                <label class="field-label" for="pdNome">Nome completo do responsável *</label>
+                <input id="pdNome" class="input" type="text" style="text-transform:uppercase;" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdRe">Identificação funcional (RE) <span class="req-star">*</span></label>
-                <input id="pdRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
+                <label class="field-label" for="pdRe">Identificação funcional *</label>
+                <input id="pdRe" class="input" type="text" placeholder="Ex.: 123456-7" />
               </div>
               <div class="field-group">
                 <label class="field-label" for="pdEscala">ID da escala</label>
-                <input id="pdEscala" class="input" type="text" placeholder="Opcional" />
+                <input id="pdEscala" class="input" type="text" />
                 <div class="metric-item-sub">Guardado somente no site.</div>
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdData">Data de início do serviço <span class="req-star">*</span></label>
-                <input id="pdData" class="input" type="date" required />
+                <label class="field-label" for="pdData">Data de início do serviço *</label>
+                <input id="pdData" class="input" type="date" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdTurno">Turno do serviço <span class="req-star">*</span></label>
-                <select id="pdTurno" class="select" required>
+                <label class="field-label" for="pdTurno">Turno do serviço *</label>
+                <select id="pdTurno" class="select">
                   <option value="">Selecione o turno</option>
                   <option value="Matutino">Matutino</option>
                   <option value="Vespertino">Vespertino</option>
@@ -187,20 +187,20 @@
                 <input id="pdEquipe" class="input" type="text" placeholder="Opcional (ex.: 1º Pelotão)" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdLocal">Local / endereço <span class="req-star">*</span></label>
-                <input id="pdLocal" class="input" type="text" placeholder="Informe o endereço da operação" required />
+                <label class="field-label" for="pdLocal">Local / endereço *</label>
+                <input id="pdLocal" class="input" type="text" placeholder="Informe o endereço da operação" />
               </div>
               <div class="field-group">
                 <label class="field-label" for="pdBatalhao">Batalhão de área / CPA</label>
                 <input id="pdBatalhao" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdHoraIni">Horário inicial <span class="req-star">*</span></label>
-                <input id="pdHoraIni" class="input" type="time" required />
+                <label class="field-label" for="pdHoraIni">Horário inicial *</label>
+                <input id="pdHoraIni" class="input" type="time" />
               </div>
               <div class="field-group">
-                <label class="field-label" for="pdHoraFim">Horário final <span class="req-star">*</span></label>
-                <input id="pdHoraFim" class="input" type="time" required />
+                <label class="field-label" for="pdHoraFim">Horário final *</label>
+                <input id="pdHoraFim" class="input" type="time" />
               </div>
             </div>
             <div class="auth-alert info" style="margin-top:12px;margin-bottom:0;">
@@ -226,7 +226,7 @@
   </section>
 
   <!-- APLICAÇÃO LOGADA -->
-  <div id="appShell" class="app-shell hidden" hidden>
+  <div id="appShell" class="app-shell hidden">
     <!-- TOPBAR -->
     <header class="topbar">
       <div class="topbar-left">
@@ -1033,8 +1033,8 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=397"></script>
-  <script src="schema.js?v=397"></script>
-  <script src="app.js?v=397"></script>
+  <script src="config.js?v=396"></script>
+  <script src="schema.js?v=396"></script>
+  <script src="app.js?v=396"></script>
 </body>
 </html>
