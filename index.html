@@ -1,233 +1,1040 @@
-// Schema oficial da 2ª Cia / 1º BPTran sincronizado com a planilha diária
-// ATENÇÃO: DEJEM_DELEGADA_RDA_ALLOWED deve espelhar INDICADORES_SERVICO_RDA
-// + INDICADORES_COLUNA_RDA_DEJEM_DELEGADA do Codigo.gs. Se um lado mudar, o outro TAMBÉM.
-// Verificado sincronizado na versão 3.6 do Codigo.gs (r53/AIIPPP incluído no backend).
-// OBRIGATORIEDADE: NENHUM indicador numérico é obrigatório no RDA (decisão da unidade).
-// Campo vazio é tratado como zero — preencha apenas o que tiver resultado.
-window.RDA_SCHEMA = (() => {
-  // Equipes/pelotões: MESMA lista para TODAS as companhias.
-  // DEJEM e DELEGADA saíram desta lista: esses serviços são lançados pelo
-  // acesso público "Delegada/Dejem — acesso sem login" na tela de login.
-  const EQUIPES = [
-    "ADM", "Sv Dia",
-    "1º Pelotão", "1º Intermediário", "2º Pelotão", "2º Intermediário",
-    "3º Pelotão", "4º Pelotão",
-    "5x2 Matutino", "5x2 Vespertino"
-  ];
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RDA - 2ª CIA | 1º BPTran</title>
+  <link rel="stylesheet" href="styles.css?v=396" />
+</head>
+<body>
 
-  // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
-  const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+  <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon brand-icon-dark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="authUnitTitle">RDA · 2ª CIA</h1>
+          <p id="authUnitSub">1º BPTRAN · TRÂNSITO</p>
+        </div>
+      </div>
 
-  // Todas as companhias usam a MESMA lista de pelotões (v3.9.5).
-  const EQUIPES_POR_COMPANHIA = {
-    "1ª Cia": EQUIPES,
-    "2ª Cia": EQUIPES,
-    "3ª Cia": EQUIPES,
-    "4ª Cia": EQUIPES,
-    "PTT": EQUIPES
-  };
-  function equipesDaCompanhia(companhia) {
-    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;
-  }
+      <div id="authAlert" class="auth-alert hidden"></div>
 
-  const TURNOS = ["Matutino", "Vespertino", "Noturno"];
+      <!-- FORMULÁRIO LOGIN -->
+      <form id="loginForm">
+        <p class="auth-subtitle">Acesse com sua identificação funcional (RE) e senha cadastrada.</p>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="loginRe">Identificação funcional (RE)</label>
+          <input id="loginRe" class="input" type="text" autocomplete="username" placeholder="Ex.: 151117-3 ou 961082-A" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 16px;">
+          <label class="field-label" for="loginPass">Senha</label>
+          <input id="loginPass" class="input" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
+        </div>
+        <button id="btnLogin" class="btn btn-primary" type="submit" style="width:100%;">Entrar no sistema</button>
 
-  const ATIVIDADE_CORES = {
-    "RDA": "#111827",
-    "DEJEM": "#9ca3af",
-    "FIM DA LINHA": "#d97706",
-    "MECS": "#9333ea",
-    "ODS": "#2563eb",
-    "CAVALO DE AÇO": "#a3b859",
-    "CAMINHÃO": "#16a34a",
-    "PRÓ-CARGA (VUC)": "#b94a48",
-    "PP - PRODUTOS PERIGOSOS": "#f59e0b",
-    "Event. Esportivos-Futebol, etc": "#0891b2",
-    "Show": "#dc2626",
-    "Manifestações": "#eab308",
-    "OS - Ordens de Serviço": "#d98982",
-    "DELEGADA": "#7c2d12",
-    "OPERAÇÃO DIVERSA": "#1e3a8a"
-  };
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnShowReset">Esqueci minha senha</button>
+          <button type="button" class="text-btn" id="btnShowConfig">Configurar conexão</button>
+          <button type="button" class="text-btn" id="btnShowRegister">Cadastrar-se</button>
+        </div>
 
-  const TOTAIS = {
-    r25: ["r21", "r22", "r23", "r24"],
-    r36: ["r30", "r31", "r32", "r33", "r34", "r35"],
-    r46: ["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45"],
-    r55: ["r51", "r52", "r53", "r54"],
-    r87: ["r82", "r84", "r86"]
-  };
+        <div style="margin-top:16px;padding-top:16px;border-top:1px solid #eee5cd;">
+          <button type="button" id="btnPublicoDejem" class="btn" style="width:100%;background:#111827;color:#fff;">Delegada/Dejem — acesso sem login</button>
+          <p class="auth-subtitle" style="margin-top:8px;">Lançamento do serviço da Delegada/Dejem, direto na planilha da companhia deste site.</p>
+        </div>
+      </form>
 
-  const DEJEM_DELEGADA_RDA_ALLOWED = new Set([
-    "r9", "r15", "r16",
-    "r30", "r31", "r32", "r33", "r34", "r35",
-    "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
-    "r48", "r49", "r51", "r52", "r53", "r54",
-    "r61", "r62", "r63", "r64", "r65",
-    "r89", "r90", "r91",
-    "r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104",
-    "r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"
-  ]);
+      <!-- FORMULÁRIO RECUPERAÇÃO DE SENHA -->
+      <form id="resetForm" class="hidden">
+        <p class="auth-subtitle">Informe sua identificação funcional e e-mail cadastrado para receber o código de recuperação. Se o código não chegar, verifique a caixa de spam ou procure o Administrador.</p>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="resetRe">Identificação funcional (RE)</label>
+          <input id="resetRe" class="input" type="text" placeholder="Ex.: 151117-3 ou 961082-A" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="resetEmail">E-mail cadastrado</label>
+          <input id="resetEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize seu e-mail institucional @policiamilitar.sp.gov.br" placeholder="nome@policiamilitar.sp.gov.br" required />
+        </div>
+        <div id="resetStep2" class="hidden">
+          <div class="field-group" style="margin-bottom: 12px;">
+            <label class="field-label" for="resetCode">Código enviado por e-mail</label>
+            <input id="resetCode" class="input" type="text" placeholder="Ex.: 482910" />
+          </div>
+          <div class="field-group" style="margin-bottom: 14px;">
+            <label class="field-label" for="resetNewPass">Nova senha (mínimo 6 caracteres)</label>
+            <input id="resetNewPass" class="input" type="password" minlength="6" placeholder="Nova senha" />
+          </div>
+        </div>
+        <button id="btnResetSubmit" class="btn btn-primary" type="submit" style="width:100%;">Enviar código por e-mail</button>
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnBackFromReset">← Voltar ao login</button>
+        </div>
+      </form>
 
-  const M = {
-    op_quantidade: { id: "op_quantidade", label: "Quantidade de Operação", type: "number" },
-    op_presos_alcoolemia: { id: "op_presos_alcoolemia", label: "Quantidade de pessoas presas em flagrante (Alcoolemia)", type: "number" },
-    r7: { id: "r7", label: "Bloqueio", sheetLabel: "Total de Bloqueios", type: "number", lockedInRda: true },
-    r8: { id: "r8", label: "Quantidade de ocorrências atendidas", type: "number" },
-    r9: { id: "r9", label: "Quantidade de pontos de estacionamentos (Visibilidade)", type: "number" },
-    r10: { id: "r10", label: "APOIO AO CPC", type: "number" },
-    r11: { id: "r11", label: "APOIO AO CPM", type: "number" },
-    r12: { id: "r12", label: "APOIO AO CPI", type: "number" },
-    r13: { id: "r13", label: "APOIO AO CPRv", type: "number" },
-    r15: { id: "r15", label: "Efetivo Empregado (incluindo todos eventos da Cia.)", type: "number" },
-    r16: { id: "r16", label: "Viaturas (04 Rodas) Empregadas (inclusive Guinchos e BCM)", type: "number" },
-    r17: { id: "r17", label: "Viaturas (02 Rodas) Empregadas", type: "number" },
-    r19: { id: "r19", label: "Atendimentos sociais (Parto, mau súbito, condução P.S)", type: "number" },
-    r20: { id: "r20", label: "Total de Sinistro Sem Vítima (L09)", type: "number" },
-    r21: { id: "r21", label: "Total de Sinistro Com Atropelamento (L07)", type: "number" },
-    r22: { id: "r22", label: "Total de Sinistro Com Vítima (L08)", type: "number" },
-    r23: { id: "r23", label: "Total de Sinistro Envolvendo Motocicleta (L12) (não incluir atropelamento)", type: "number" },
-    r24: { id: "r24", label: "Total de Sinistro de Queda de Pessoa (M15)", type: "number" },
-    r25: { id: "r25", label: "Total de Sinistros de trânsito com vítima (exceto fatal)", type: "number", autoTotal: true },
-    r26: { id: "r26", label: "Quantidade de Vítimas (exceto fatal)", type: "number" },
-    r27: { id: "r27", label: "Total de Sinistro de trânsito com vítima Fatal", type: "number" },
-    r28: { id: "r28", label: "Quantidade de Vítima Fatal", type: "number" },
-    r30: { id: "r30", label: "Motocicleta Removida", type: "number" },
-    r31: { id: "r31", label: "Automóvel Removido (Caminhonete, caminhoneta e utilitários)", type: "number" },
-    r32: { id: "r32", label: "Caminhão Removido", type: "number" },
-    r33: { id: "r33", label: "Ônibus Removido", type: "number" },
-    r34: { id: "r34", label: "Ciclomotor Removido", type: "number" },
-    r35: { id: "r35", label: "Outros Veículos Removidos", type: "number" },
-    r36: { id: "r36", label: "Total de Veículos removidos", type: "number", autoTotal: true },
-    r38: { id: "r38", label: "Motocicleta fiscalizada", type: "number" },
-    r39: { id: "r39", label: "Automóvel fiscalizado (Caminhonete, caminhoneta e utilitários)", type: "number" },
-    r40: { id: "r40", label: "Caminhão fiscalizado", type: "number" },
-    r41: { id: "r41", label: "Ônibus fiscalizado", type: "number" },
-    r42: { id: "r42", label: "Ciclomotor fiscalizado", type: "number" },
-    r43: { id: "r43", label: "Autopropelido fiscalizado", type: "number" },
-    r44: { id: "r44", label: "Bicicleta Elétrica fiscalizada", type: "number" },
-    r45: { id: "r45", label: "Outros veículos fiscalizados", type: "number" },
-    r46: { id: "r46", label: "Total de veículos fiscalizados", type: "number", autoTotal: true },
-    r48: { id: "r48", label: "Condutores Fiscalizados", type: "number" },
-    r49: { id: "r49", label: "Condutores Autuados", type: "number" },
-    r51: { id: "r51", label: "Auto de Infração Confeccionado DETRAN (ESTADO)", type: "number" },
-    r52: { id: "r52", label: "Auto de Infração DSV Confeccionados (MUNICÍPIO)", type: "number" },
-    r53: { id: "r53", label: "Auto de Infração e Imposição de Penalidade - Produtos Perigosos (AIIPPP)", type: "number" },
-    r54: { id: "r54", label: "Outras Autuações", type: "number" },
-    r55: { id: "r55", label: "Total de Autos de Infração confeccionados", type: "number", autoTotal: true },
-    r57: { id: "r57", label: "Teste de qualidade do ARLA 32 (análise da ureia)", type: "number" },
-    r58: { id: "r58", label: "Adulteração do ARLA 32 - infração de trânsito", type: "number" },
-    r59: { id: "r59", label: "Modificação do sistema do ARLA 32 (chip, fusível, etc)", type: "number" },
-    r61: { id: "r61", label: "Quantidade de Pessoas Abordadas", type: "number" },
-    r62: { id: "r62", label: "Quantidade de condutores submetidos ao teste do etilômetro", type: "number" },
-    r63: { id: "r63", label: "Quantidade de condutores que se recusaram ao teste do etilômetro (art.165-A do CTB)", type: "number" },
-    r64: { id: "r64", label: "Quantidade de condutores dirigindo sob a influência de álcool ou outra substância psicoativa (art. 165 do CTB)", type: "number" },
-    r65: { id: "r65", label: "Quantidade de condutores embriagados autuados em flagrante (art. 306 do CTB)", type: "number" },
-    r66: { id: "r66", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito sem vítima", type: "number" },
-    r67: { id: "r67", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito com vítimas (exceto fatais)", type: "number" },
-    r68: { id: "r68", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito com vítimas fatais", type: "number" },
-    r70: { id: "r70", label: "Quantidade de ODS-E", type: "number" },
-    r71: { id: "r71", label: "Quantidade de Pessoas conscientizadas na ODS-E", type: "number" },
-    r72: { id: "r72", label: "Quantidade de Palestras à Idosos", type: "number" },
-    r73: { id: "r73", label: "Quantidade de Idosos conscientizados", type: "number" },
-    r74: { id: "r74", label: "Quantidade de Palestras à Motoristas de ônibus", type: "number" },
-    r75: { id: "r75", label: "Quantidade de Motoristas de ônibus conscientizados", type: "number" },
-    r76: { id: "r76", label: "Quantidade de campanhas com motociclistas", type: "number" },
-    r77: { id: "r77", label: "Quantidade de motociclistas conscientizados", type: "number" },
-    r78: { id: "r78", label: "Quantidade de Operação Travessia Segura (escolar)", type: "number" },
-    r79: { id: "r79", label: "Quantidade de Operação de Conscientização de Pedestres", type: "number" },
-    r81: { id: "r81", label: "Quantidade Show/ similares", type: "number" },
-    r82: { id: "r82", label: "Total de Público (Show/similares)", type: "number" },
-    r83: { id: "r83", label: "Quantidade Futebol", type: "number" },
-    r84: { id: "r84", label: "Total de Público Futebol", type: "number" },
-    r85: { id: "r85", label: "Quantidade de Manifestações", type: "number" },
-    r86: { id: "r86", label: "Total de Manifestantes", type: "number" },
-    r87: { id: "r87", label: "Total de Público (Show/Futebol e similares)", type: "number", autoTotal: true },
-    r89: { id: "r89", label: "Nº de pessoas presas em flagrante (somente à disposição da justiça / incl. Alcoolemia)", type: "number" },
-    r90: { id: "r90", label: "Nº de menor sindicado", type: "number" },
-    r91: { id: "r91", label: "Nº de procurados da justiça recapturados", type: "number" },
-    r93: { id: "r93", label: "Furto", type: "number" },
-    r94: { id: "r94", label: "Roubo", type: "number" },
-    r95: { id: "r95", label: "Receptação", type: "number" },
-    r96: { id: "r96", label: "Porte de Drogas", type: "number" },
-    r97: { id: "r97", label: "Tráfico de Entorpecentes", type: "number" },
-    r98: { id: "r98", label: "Adulteração de Sinais", type: "number" },
-    r99: { id: "r99", label: "Apropriação Indébita", type: "number" },
-    r100: { id: "r100", label: "Estelionato", type: "number" },
-    r101: { id: "r101", label: "Descaminho", type: "number" },
-    r102: { id: "r102", label: "Contrabando", type: "number" },
-    r103: { id: "r103", label: "Crime ambiental", type: "number" },
-    r104: { id: "r104", label: "Outros (crimes)", type: "number" },
-    r106: { id: "r106", label: "Quantidade de equipamentos eletrônicos apreendidos", type: "number" },
-    r107: { id: "r107", label: "Quantidade de medicamentos apreendidos/similares", type: "number" },
-    r108: { id: "r108", label: "Quantidade de cigarros", type: "number" },
-    r109: { id: "r109", label: "Quantidade de armas de fogo apreendidas", type: "number" },
-    r110: { id: "r110", label: "Quantidade de veículos recuperados (furto, roubo, receptação, etc.)", type: "number" },
-    r111: { id: "r111", label: "Quantidade de cocaína apreendida (em Kg)", type: "number", step: "0.001" },
-    r112: { id: "r112", label: "Quantidade de crack apreendido (em Kg)", type: "number", step: "0.001" },
-    r113: { id: "r113", label: "Quantidade de maconha apreendida (em Kg)", type: "number", step: "0.001" },
-    r114kg: { id: "r114kg", label: "Quantidade de outros entorpecentes (em Kg)", type: "number", step: "0.001" },
-    r114un: { id: "r114un", label: "Quantidade de outros entorpecentes (em UN)", type: "number", step: "1" },
-    r115: { id: "r115", label: "Animais apreendidos", type: "number" },
-    r116: { id: "r116", label: "Nº de BOPC´s Confeccionados (criminal e acidente de trânsito)", type: "number" }
-  };
+      <!-- FORMULÁRIO CADASTRO DE NOVO USUÁRIO -->
+      <form id="registerForm" class="hidden">
+        <p class="auth-subtitle">Preencha seus dados institucionais e crie sua senha. Após o cadastro, o Administrador ativa o seu acesso.</p>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regName">Nome completo</label>
+          <input id="regName" class="input" type="text" placeholder="Ex.: JOÃO DA SILVA" style="text-transform:uppercase;" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regRe">Identificação funcional (RE) com dígito</label>
+          <input id="regRe" class="input" type="text" placeholder="Ex.: 151117-3 ou 961082-A" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regEmail">E-mail institucional</label>
+          <input id="regEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize seu e-mail institucional @policiamilitar.sp.gov.br" placeholder="nome@policiamilitar.sp.gov.br" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regCompany">Companhia</label>
+          <select id="regCompany" class="select" required></select>
+        </div>
+        <div class="field-group" style="margin-bottom: 10px;">
+          <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
+          <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 14px;">
+          <label class="field-label" for="regPassConfirm">Confirme a senha</label>
+          <input id="regPassConfirm" class="input" type="password" minlength="6" placeholder="Repita a senha" required />
+        </div>
+        <button id="btnRegSubmit" class="btn btn-primary" type="submit" style="width:100%;">Concluir cadastro</button>
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnBackFromRegister">← Voltar ao login</button>
+        </div>
+      </form>
+    </div>
+  </section>
 
-  function pick(ids) { return ids.map(id => M[id]).filter(Boolean); }
+  <!-- ACESSO PÚBLICO DELEGADA/DEJEM (sem login) -->
+  <section id="publicoDejemScreen" class="auth-screen hidden">
+    <div class="auth-card" style="max-width:900px;">
+      <div class="auth-brand">
+        <div class="brand-icon brand-icon-dark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Delegada/Dejem</h1>
+          <p id="pdHeaderSub">ACESSO SEM LOGIN · informe os dados e resultados deste serviço</p>
+        </div>
+      </div>
 
-  const STD_OP_SECTIONS = (includeQty, includeAiippp, extraIds) => {
-    const prod = includeQty ? ["op_quantidade", "r61"] : ["r61"];
-    const auts = includeAiippp
-      ? ["r48", "r49", "r51", "r52", "r53", "r54", "r55"]
-      : ["r48", "r49", "r51", "r52", "r54", "r55"];
-    return [
-      { title: "Abordagem e Condutores", fields: pick([...prod, ...auts]) },
-      { title: "Etilômetro e Alcoolemia", fields: pick(["r62", "r63", "r64", "r65", ...(extraIds || [])]) },
-      { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
-      { title: "Remoção de Veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) }
-    ];
-  };
+      <div id="pdAlert" class="auth-alert hidden"></div>
 
-  const ATIVIDADES = {
-    "RDA": { name: "RDA", color: ATIVIDADE_CORES["RDA"], isOperation: false, supportsBo: true, sections: [
-      { title: "Produtividade", fields: pick(["r7", "r8", "r9", "r10", "r11", "r12", "r13"]) },
-      { title: "Mapa Força", fields: pick(["r15", "r16", "r17"]) },
-      { title: "Ocorrências atendidas", fields: pick(["r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28"]) },
-      { title: "Remoção de veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) },
-      { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
-      { title: "Condutores", fields: pick(["r48", "r49"]) },
-      { title: "Autuações de Trânsito", fields: pick(["r51", "r52", "r53", "r54", "r55"]) },
-      { title: "Arla 32", fields: pick(["r57", "r58", "r59"]) },
-      { title: "Fiscalização de condutores", fields: pick(["r61", "r62", "r63", "r64", "r65", "r66", "r67", "r68"]) },
-      { title: "Campanhas Educativas", fields: pick(["r70", "r71", "r72", "r73", "r74", "r75", "r76", "r77", "r78", "r79"]) },
-      { title: "Eventos", fields: pick(["r81", "r82", "r83", "r84", "r85", "r86", "r87"]) },
-      { title: "Ocorrências criminais", fields: pick(["r89", "r90", "r91"]) },
-      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) },
-      { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"]) }
-    ]},
-    "DEJEM": { name: "DEJEM", color: ATIVIDADE_CORES["DEJEM"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
-    "FIM DA LINHA": { name: "FIM DA LINHA", color: ATIVIDADE_CORES["FIM DA LINHA"], isOperation: true, hasGuincho: true, sections: [
-      { title: "Operação e Ocorrências", fields: pick(["op_quantidade", "r8", "r61", "r48", "r49", "r51", "r52", "r54", "r55"]) },
-      { title: "Etilômetro e Ônibus", fields: pick(["r62", "r63", "r64", "r65", "r41", "r33"]) },
-      { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg", "r114un"]) },
-      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) }
-    ]},
-    "MECS": { name: "MECS", color: ATIVIDADE_CORES["MECS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "ODS": { name: "ODS", color: ATIVIDADE_CORES["ODS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false, ["op_presos_alcoolemia"]) },
-    "CAVALO DE AÇO": { name: "CAVALO DE AÇO", color: ATIVIDADE_CORES["CAVALO DE AÇO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "CAMINHÃO": { name: "CAMINHÃO", color: ATIVIDADE_CORES["CAMINHÃO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
-    "PRÓ-CARGA (VUC)": { name: "PRÓ-CARGA (VUC)", color: ATIVIDADE_CORES["PRÓ-CARGA (VUC)"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "PP - PRODUTOS PERIGOSOS": { name: "PP - PRODUTOS PERIGOSOS", color: ATIVIDADE_CORES["PP - PRODUTOS PERIGOSOS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
-    "Event. Esportivos-Futebol, etc": { name: "Event. Esportivos-Futebol, etc", color: ATIVIDADE_CORES["Event. Esportivos-Futebol, etc"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "Show": { name: "Show", color: ATIVIDADE_CORES["Show"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "Manifestações": { name: "Manifestações", color: ATIVIDADE_CORES["Manifestações"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "OS - Ordens de Serviço": { name: "OS - Ordens de Serviço", color: ATIVIDADE_CORES["OS - Ordens de Serviço"], isOperation: true, hasOsNumber: true, sections: STD_OP_SECTIONS(false, false) },
-    "DELEGADA": { name: "DELEGADA", color: ATIVIDADE_CORES["DELEGADA"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
-    "OPERAÇÃO DIVERSA": { name: "OPERAÇÃO DIVERSA", color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"], isOperation: true, sections: STD_OP_SECTIONS(false, false) }
-  };
+      <button type="button" class="text-btn" id="pdVoltar" style="margin-bottom:6px;">← Voltar ao login</button>
 
-  return {
-    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
-    DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES)
-  };
-})();
+      <div class="form-section-box" style="margin-bottom:14px;">
+        <div class="form-section-head" style="cursor:default;"><span class="form-section-title">ATIVIDADE *</span></div>
+        <div style="padding:14px 16px;">
+          <p class="auth-subtitle" style="margin-bottom:10px;">Selecione a atividade antes de preencher os resultados.</p>
+          <div class="form-grid-2">
+            <label class="btn" style="background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;">
+              <input type="radio" name="pdActivity" value="DEJEM" style="accent-color:#f5c518;" /> <strong>DEJEM</strong>
+            </label>
+            <label class="btn" style="background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;">
+              <input type="radio" name="pdActivity" value="DELEGADA" style="accent-color:#f5c518;" /> <strong>DELEGADA</strong>
+            </label>
+          </div>
+          <p id="pdActivityHint" class="auth-subtitle" style="margin-top:10px;margin-bottom:0;">Escolha uma das opções para continuar.</p>
+        </div>
+      </div>
+
+      <div id="pdFormWrap" class="hidden">
+        <div class="form-section-box" style="margin-bottom:14px;">
+          <div class="form-section-head" style="cursor:default;"><span class="form-section-title">01 · Responsável e dados do serviço</span></div>
+          <div style="padding:14px 16px;">
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="pdNome">Nome completo do responsável *</label>
+                <input id="pdNome" class="input" type="text" style="text-transform:uppercase;" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdRe">Identificação funcional *</label>
+                <input id="pdRe" class="input" type="text" placeholder="Ex.: 123456-7" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdEscala">ID da escala</label>
+                <input id="pdEscala" class="input" type="text" />
+                <div class="metric-item-sub">Guardado somente no site.</div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdData">Data de início do serviço *</label>
+                <input id="pdData" class="input" type="date" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdTurno">Turno do serviço *</label>
+                <select id="pdTurno" class="select">
+                  <option value="">Selecione o turno</option>
+                  <option value="Matutino">Matutino</option>
+                  <option value="Vespertino">Vespertino</option>
+                  <option value="Noturno">Noturno</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdEquipe">Equipe / pelotão</label>
+                <input id="pdEquipe" class="input" type="text" placeholder="Opcional (ex.: 1º Pelotão)" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdLocal">Local / endereço *</label>
+                <input id="pdLocal" class="input" type="text" placeholder="Informe o endereço da operação" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdBatalhao">Batalhão de área / CPA</label>
+                <input id="pdBatalhao" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdHoraIni">Horário inicial *</label>
+                <input id="pdHoraIni" class="input" type="time" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pdHoraFim">Horário final *</label>
+                <input id="pdHoraFim" class="input" type="time" />
+              </div>
+            </div>
+            <div class="auth-alert info" style="margin-top:12px;margin-bottom:0;">
+              <strong>DATA DO INÍCIO:</strong> use sempre o dia em que o serviço começou, mesmo que o preenchimento seja feito após o término.
+            </div>
+          </div>
+        </div>
+
+        <div id="pdSectionsWrap"></div>
+
+        <div class="form-section-box" style="margin-bottom:14px;">
+          <div class="form-section-head" style="cursor:default;"><span class="form-section-title">Observações (opcional)</span></div>
+          <div style="padding:14px 16px;">
+            <textarea id="pdNotes" class="textarea" placeholder="Descreva observações, prefixo ou detalhes relevantes deste serviço..."></textarea>
+          </div>
+        </div>
+
+        <div id="pdBottomAlert" class="auth-alert hidden" style="margin-bottom:12px;"></div>
+        <button id="pdSubmit" class="btn btn-primary" type="button" style="width:100%;">Enviar lançamento</button>
+        <p id="pdStatus" class="auth-subtitle" style="margin-top:8px;margin-bottom:0;"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- APLICAÇÃO LOGADA -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Abrir menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div class="topbar-brand-text">
+          <div class="topbar-title-row">
+            <strong>RDA</strong>
+            <span id="topBrandTitle">RELATÓRIO DIÁRIO DE ATIVIDADES | 2ª CIA</span>
+          </div>
+          <div class="topbar-sub" id="topBrandSub">TRÂNSITO · 1º BPTRAN</div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="month-picker-box">
+          <span class="month-picker-label">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            Mês e ano
+          </span>
+          <input id="globalMonthPicker" class="month-picker-input" type="month" />
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="userProfileBtn" class="user-pill" type="button" title="Alterar minha senha" style="background:transparent;border:none;">
+          <div id="userAvatar" class="user-avatar">P</div>
+          <div class="user-meta">
+            <strong id="userDisplayName">Usuário</strong>
+            <span id="userDisplaySub">—</span>
+          </div>
+        </button>
+        <button id="btnLogout" class="icon-logout-btn" type="button" title="Sair">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell-body">
+      <!-- SIDEBAR -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+              <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+              <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+            </svg>
+          </div>
+          <strong id="sidebarTitle">RDA - 2ª CIA</strong>
+          <span id="sidebarSub">TRÂNSITO</span>
+        </div>
+
+        <nav class="sidebar-nav" id="sidebarNav">
+          <button class="nav-item admin-only active" data-view="resumo-mensal" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Resumo mensal
+          </button>
+          <button class="nav-item admin-only" data-view="resumo-geral" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            Resumo geral
+          </button>
+          <button class="nav-item" data-view="novo-lancamento" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo lançamento
+          </button>
+          <button class="nav-item" data-view="lancamentos" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Lançamentos
+          </button>
+          <button class="nav-item admin-only" data-view="policiais" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Policiais
+          </button>
+          <button class="nav-item admin-only" data-view="planilhas" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            Planilhas
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
+          <div id="sidebarFooterUnit" style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
+        </div>
+      </aside>
+      <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+      <!-- CONTEÚDO PRINCIPAL -->
+      <main class="main-content">
+
+        <!-- VIEW 1: RESUMO MENSAL -->
+        <section id="view-resumo-mensal" class="view-panel">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ACOMPANHAMENTO DA COMPANHIA</div>
+              <h2 class="page-title">Resumo mensal</h2>
+              <p class="page-sub" id="rmSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnExportDay" class="btn btn-secondary" type="button">Exportar resumo do dia</button>
+              <button class="btn btn-primary" type="button" data-go-new>+ Novo lançamento</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="rmFilterCompany">Companhia</label>
+              <select id="rmFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterTeam">Equipe</label>
+              <select id="rmFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterActivity">Atividade</label>
+              <select id="rmFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterDate">Data</label>
+              <input id="rmFilterDate" class="input" type="date" />
+            </div>
+            <button id="rmClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Autuações</span></div>
+              <div class="kpi-value" id="kpiAutuacoes">0</div>
+              <div class="kpi-foot">DETRAN, DSV, AIIPPP e outras</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Veículos fiscalizados</span></div>
+              <div class="kpi-value" id="kpiVeicFisc">0</div>
+              <div class="kpi-foot">Todas as categorias</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Ocorrências atendidas</span></div>
+              <div class="kpi-value" id="kpiOcorrencias">0</div>
+              <div class="kpi-foot">Resultados informados pelas equipes</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Veículos removidos</span></div>
+              <div class="kpi-value" id="kpiVeicRem">0</div>
+              <div class="kpi-foot">Todas as categorias</div>
+            </div>
+          </div>
+
+          <div class="dash-split">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div>
+                    <h3>Autuações por dia</h3>
+                    <p>Totais registrados no filtro atual</p>
+                  </div>
+                </div>
+                <span class="pill-badge" id="chartDaysPill">30 dias</span>
+              </div>
+              <div id="dailyChart" class="chart-wrap"></div>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div><h3>Emprego e participação</h3></div>
+                </div>
+              </div>
+              <div class="stat-list">
+                <div class="stat-row"><span>Lançamentos</span><strong id="statLancamentos">0</strong></div>
+                <div class="stat-row"><span>Dias com registros</span><strong id="statDias">0 / 30</strong></div>
+                <div class="stat-row"><span>Empregos de efetivo</span><strong id="statEfetivo">0</strong></div>
+                <div class="stat-row"><span>Empregos de viaturas</span><strong id="statViaturas">0</strong></div>
+              </div>
+              <p class="stat-note">Efetivo e viaturas são somas de empregos informados. Uma pessoa ou viatura pode aparecer em mais de um serviço.</p>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:18px;">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Últimos lançamentos</h3>
+                  <p>Responsável identificado em cada envio</p>
+                </div>
+              </div>
+              <button id="btnViewAllLancamentos" class="link-action" type="button">Ver todos &gt;</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Drive</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="rmRecentBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: RESUMO GERAL -->
+        <section id="view-resumo-geral" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow" id="rgEyebrow">2ª CIA · 1º BPTRAN</div>
+              <h2 class="page-title">Resumo geral das atividades</h2>
+              <p class="page-sub" id="rgSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div class="filter-bar two-col">
+            <div class="field-group">
+              <label class="field-label" for="rgFilterCompany">Companhia</label>
+              <select id="rgFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterTeam">Equipe</label>
+              <select id="rgFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterDate">Data</label>
+              <input id="rgFilterDate" class="input" type="date" />
+            </div>
+            <button id="rgClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Todas as atividades</h3>
+                  <p>Deixe a data vazia para consultar o mês inteiro. Clique em uma atividade abaixo para conferir seus indicadores.</p>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Atividade</th>
+                    <th>Lançamentos</th>
+                    <th>Autuações</th>
+                    <th>Veículos fiscalizados</th>
+                    <th>Ocorrências atendidas</th>
+                    <th>Veículos removidos</th>
+                  </tr>
+                </thead>
+                <tbody id="rgSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="rgActivityCards" class="activity-cards-list"></div>
+        </section>
+
+        <!-- VIEW 3: NOVO LANÇAMENTO / EDIÇÃO -->
+        <section id="view-novo-lancamento" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow" id="nlEyebrow">REGISTRO DA EQUIPE</div>
+              <h2 class="page-title" id="nlTitle">Novo lançamento</h2>
+              <p class="page-sub" id="nlSub">Informe apenas os resultados deste serviço.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnCancelEdit" class="btn btn-secondary hidden" type="button">Cancelar edição</button>
+            </div>
+          </div>
+
+          <div class="identity-banner">
+            <div class="identity-banner-left">
+              <div class="identity-shield" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <polyline points="9 12 11 14 15 10"/>
+                </svg>
+              </div>
+              <div>
+                <strong id="bannerUserName">Você está lançando como —</strong>
+                <span id="bannerUserSub">Identificação —</span>
+              </div>
+            </div>
+            <button id="btnSwitchUser" class="link-action" type="button">Trocar usuário</button>
+          </div>
+
+          <form id="launchForm">
+            <!-- 01 DADOS DO SERVIÇO -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">01</span>
+                  <h3>Dados do serviço</h3>
+                </div>
+              </div>
+              <p class="page-sub" style="margin-bottom:14px;">Informe a data em que o serviço começou, mesmo quando terminou no dia seguinte.</p>
+
+              <div class="form-grid-4">
+                <div class="field-group">
+                  <label class="field-label" for="fCompany">Companhia <span class="req-star">*</span></label>
+                  <select id="fCompany" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fDate">Data de início do serviço <span class="req-star">*</span></label>
+                  <input id="fDate" class="input" type="date" required />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fTeam">Equipe / pelotão do serviço <span class="req-star">*</span></label>
+                  <select id="fTeam" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fShift">Turno do serviço <span class="req-star">*</span></label>
+                  <select id="fShift" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fOperation">Tipo de atividade <span class="req-star">*</span></label>
+                  <select id="fOperation" class="select" required></select>
+                </div>
+              </div>
+
+              <div class="form-grid-3" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fStartTime">Horário inicial <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fStartTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fEndTime">Horário final <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fEndTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fLocation">Local / endereço <span class="req-star hidden" data-req-loc>*</span></label>
+                  <input id="fLocation" class="input" type="text" placeholder="Ex.: Rua / Av. (vai para o cabeçalho ENDEREÇO)" />
+                </div>
+              </div>
+
+              <div class="form-grid-2" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fArea" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia ou 4º BPM/M" />
+                </div>
+                <div id="osNumberWrap" class="field-group hidden">
+                  <label class="field-label" for="fOsNumber">Número da Ordem de Serviço <span class="req-star">*</span></label>
+                  <input id="fOsNumber" class="input" type="text" placeholder="Ex.: 615/03/26" />
+                </div>
+              </div>
+
+              <div id="routingHint" class="auth-alert info hidden" style="margin-top:12px;margin-bottom:0;">
+                Lançamento RDA para equipe DEJEM/DELEGADA: somente os indicadores exibidos abaixo são enviados ao Sheets. Os de trânsito (abordados, autuações, etilômetro, fiscalizações e remoções) vão para a aba da operação, na coluna do turno; pontos de estacionamento, efetivo, viaturas, AIIPPP e ocorrências criminais/apreensões vão para a coluna da equipe na aba RDA. Os demais campos ficam ocultos para essas equipes.
+              </div>
+            </div>
+
+            <!-- 02 RESULTADOS DA ATIVIDADE -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">02</span>
+                  <h3>Resultados da atividade</h3>
+                </div>
+                <span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
+              </div>
+
+              <div class="search-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input id="metricSearch" class="input" type="text" placeholder="Buscar indicador: autuação, veículo, etilômetro..." />
+              </div>
+
+              <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
+                Todos os indicadores são opcionais: preencha apenas o que tiver resultado — campo vazio é tratado como zero. Totais são calculados automaticamente.
+              </p>
+
+              <div id="metricSectionsWrap"></div>
+            </div>
+
+            <!-- 03 OCORRÊNCIAS E BOS -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">03</span>
+                  <h3>Ocorrências, BOs / BOPMs e observações</h3>
+                </div>
+                <button id="btnAddBo" class="btn btn-secondary btn-sm hidden" type="button">+ Adicionar BO / BOPM</button>
+              </div>
+
+              <div id="boListWrap"></div>
+
+              <div class="field-group" style="margin-top:10px;">
+                <label class="field-label" for="fNotes">Observações e detalhes relevantes</label>
+                <textarea id="fNotes" class="textarea" placeholder="Descreva observações, prefixo do guincho/pátio ou detalhes das ocorrências..."></textarea>
+              </div>
+
+              <div class="submit-bar">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnClearDraft" class="btn btn-secondary" type="button">Limpar campos</button>
+                  <button id="btnCopyWhats" class="btn btn-secondary" type="button">Copiar texto (WhatsApp)</button>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnSubmitLaunch" class="btn btn-primary" type="submit">Enviar e sincronizar planilha</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- VIEW 4: LANÇAMENTOS -->
+        <section id="view-lancamentos" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">RASTREABILIDADE</div>
+              <h2 class="page-title">Lançamentos</h2>
+              <p class="page-sub">Consulte os resultados e quem realizou cada envio.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="lcFilterCompany">Companhia</label>
+              <select id="lcFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterTeam">Equipe</label>
+              <select id="lcFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterActivity">Atividade</label>
+              <select id="lcFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterDate">Data</label>
+              <input id="lcFilterDate" class="input" type="date" />
+            </div>
+            <button id="lcClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input id="lcSearch" class="input" type="text" placeholder="Buscar nome, identificação, equipe ou local" />
+          </div>
+
+          <label class="checkbox-inline">
+            <input id="lcShowDeleted" type="checkbox" />
+            <span id="lcDeletedLabel">Mostrar lançamentos excluídos (0)</span>
+          </label>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div><h3 id="lcCountTitle">0 lançamentos encontrados</h3></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnDeleteSelectedLaunches" class="btn btn-danger hidden" type="button">Excluir selecionados (0)</button>
+                <span class="pill-badge" id="lcMonthPill">—</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;"><input id="lcSelectAll" type="checkbox" title="Selecionar todos" /></th>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Drive</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="lcTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: POLICIAIS (ADMIN) -->
+        <section id="view-policiais" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ADMINISTRAÇÃO</div>
+              <h2 class="page-title">Policiais cadastrados</h2>
+              <p class="page-sub">Acesso individual, vinculado à equipe.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnOpenNewOfficer" class="btn btn-primary" type="button">+ Cadastrar policial</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="officerSearch" class="input" type="text" placeholder="Digite o nome ou identificação do policial..." />
+            </div>
+
+            <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Policial</th>
+                    <th>Identificação</th>
+                    <th>Companhia / Equipe</th>
+                    <th>E-mail</th>
+                    <th>Acesso</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="officersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: PLANILHAS DIÁRIAS -->
+        <section id="view-planilhas" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">INTEGRAÇÃO GOOGLE SHEETS</div>
+              <h2 class="page-title">Planilhas diárias</h2>
+              <p class="page-sub">Cada lançamento organiza automaticamente o resultado na planilha do respectivo dia.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnOpenConfigModal" class="btn btn-secondary" type="button">Configurar URL Web App</button>
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div id="adminSheetConfigCard" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3 id="sheetConfigTitle">Pasta mensal e modelo padrão</h3>
+                  <p>Configure o ID da pasta do Drive para o mês selecionado, o modelo diário padrão e o modelo mensal compilado.</p>
+                </div>
+              </div>
+            </div>
+            <form id="sheetConfigForm" class="form-grid-4" style="align-items:end;">
+              <div class="field-group">
+                <label class="field-label" for="cfgFolderId">ID da pasta do Google Drive (<span id="cfgMonthCode">—</span>)</label>
+                <input id="cfgFolderId" class="input" type="text" placeholder="Cole o ID da pasta no Drive" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfgTemplateId">ID da planilha modelo diário padrão</label>
+                <input id="cfgTemplateId" class="input" type="text" placeholder="ID do modelo diário" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="cfgMonthlyTemplateId">ID da planilha MODELO MENSAL (compilada)</label>
+                <input id="cfgMonthlyTemplateId" class="input" type="text" placeholder="ID do modelo mensal (Excel/Sheets)" />
+              </div>
+              <div class="field-group">
+                <button class="btn btn-primary" type="submit" style="width:100%;">Salvar configuração do mês</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="adminCompaniesCard" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Companhias: modelo diário e pasta no Drive</h3>
+                  <p>Defina o ID da planilha modelo diário e o ID da pasta do Drive específicos de cada companhia (opcional — em branco usa o padrão acima).</p>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Companhia</th>
+                    <th>ID do modelo diário</th>
+                    <th>ID da pasta no Drive</th>
+                    <th>Ação</th>
+                  </tr>
+                </thead>
+                <tbody id="companiesConfigBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="adminSheetConfigCard2" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Backup na Planilha Mestra e downloads</h3>
+                  <p>Cada envio é gravado automaticamente no backup da Planilha Mestra (abas Banco_de_Dados_RDA e Envios_Codigos). A planilha do dia formatada agora é gerada APENAS quando você clicar — sem gerar a cada envio.</p>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnGenerateMonthly" class="btn btn-primary" type="button">Gerar planilha mensal</button>
+                <button id="btnDownloadMonthly" class="btn btn-secondary hidden" type="button">Baixar mensal (.xlsx)</button>
+                <button id="btnExportMonthCsv" class="btn btn-secondary" type="button">Baixar dados do mês (CSV)</button>
+              </div>
+            </div>
+            <p class="page-sub" id="monthlyStatus">A planilha mensal compilada ainda não foi gerada para este mês.</p>
+            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. A <strong>planilha mensal</strong> compila todos os lançamentos do mês por companhia (abas 01–31 e Total do modelo do batalhão). O CSV contém todos os lançamentos do mês (uma linha por indicador). Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Planilhas por dia do mês</h3>
+                  <p>Cada companhia tem sua planilha separada. Gere quando quiser — se houver envio ou exclusão depois de gerar, o dia fica marcado como Desatualizada.</p>
+                </div>
+              </div>
+              <div class="field-group" style="min-width:180px;">
+                <label class="field-label" for="selDailyCompany">Companhia</label>
+                <select id="selDailyCompany" class="select"></select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Planilha diária</th>
+                    <th>Lançamentos no dia</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="dailySheetsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: CADASTRAR / EDITAR POLICIAL -->
+  <div id="officerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="officerModalTitle">Cadastrar policial</h3>
+          <p id="officerModalSub">Crie uma identificação individual e uma senha temporária.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="officerModal">&times;</button>
+      </div>
+      <form id="officerForm">
+        <input id="ofId" type="hidden" />
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofName">Nome completo</label>
+          <input id="ofName" class="input" type="text" style="text-transform:uppercase;" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofRe">Identificação funcional</label>
+          <input id="ofRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofEmail">E-mail para recuperação <span class="req-star">*</span></label>
+          <input id="ofEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize o e-mail institucional @policiamilitar.sp.gov.br" placeholder="usuario@policiamilitar.sp.gov.br" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofCompany">Companhia</label>
+          <select id="ofCompany" class="select"></select>
+        </div>
+        <div class="form-grid-2" style="margin-bottom:12px;">
+          <div class="field-group">
+            <label class="field-label" for="ofTeam">Equipe</label>
+            <select id="ofTeam" class="select" required></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ofRole">Perfil</label>
+            <select id="ofRole" class="select">
+              <option value="Policial">Policial</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+          </div>
+        </div>
+        <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="ofPass">Senha temporária (mínimo de 6 caracteres)</label>
+          <input id="ofPass" class="input" type="password" minlength="6" />
+        </div>
+        <button id="ofSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;">Cadastrar policial</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: REDEFINIR SENHA (ADMIN) -->
+  <div id="resetAdminModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Redefinir senha</h3>
+          <p id="resetAdminSub">Defina uma nova senha temporária para o policial.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="resetAdminModal">&times;</button>
+      </div>
+      <form id="resetAdminForm">
+        <input id="raUserId" type="hidden" />
+        <div class="field-group" style="margin-bottom:14px;">
+          <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 6 caracteres)</label>
+          <input id="raNewPass" class="input" type="password" minlength="6" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar senha temporária</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TROCAR SENHA OBRIGATÓRIA / PERFIL -->
+  <div id="changePassModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="cpTitle">Alterar minha senha</h3>
+          <p id="cpSub">Escolha uma senha pessoal com pelo menos 6 caracteres.</p>
+        </div>
+        <button id="cpCloseBtn" class="modal-close" type="button" data-close-modal="changePassModal">&times;</button>
+      </div>
+      <form id="changePassForm">
+        <div id="cpCurrentWrap" class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpCurrent">Senha atual</label>
+          <input id="cpCurrent" class="input" type="password" />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpNew">Nova senha (mínimo 6 caracteres)</label>
+          <input id="cpNew" class="input" type="password" minlength="6" required />
+        </div>
+        <div class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="cpConfirm">Confirmar nova senha</label>
+          <input id="cpConfirm" class="input" type="password" minlength="6" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar nova senha</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALHES DO LANÇAMENTO -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="detailTitle">Detalhes do lançamento</h3>
+          <p id="detailSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="detailModal">&times;</button>
+      </div>
+      <div id="detailBody"></div>
+      <div class="modal-actions" id="detailActions"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIGURAR URL WEB APP -->
+  <div id="configUrlModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Conexão com o Google Apps Script</h3>
+          <p>Informe a URL de implantação (/exec) do seu Web App.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="configUrlModal">&times;</button>
+      </div>
+      <form id="configUrlForm">
+        <div class="field-group" style="margin-bottom:14px;">
+          <label class="field-label" for="cfgWebappUrl">URL do Web App (Apps Script)</label>
+          <input id="cfgWebappUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" required />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close-modal="configUrlModal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Salvar e testar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="config.js?v=396"></script>
+  <script src="schema.js?v=396"></script>
+  <script src="app.js?v=396"></script>
+</body>
+</html>
