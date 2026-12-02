@@ -54,8 +54,7 @@
     selectedLaunchIds: new Set(),
     resetPending: false,
     registerPending: false,
-    inPublicDejem: false,
-    screenEpoch: 0
+    inPublicDejem: false
   };
 
   // ===== UTILITÁRIOS =====
@@ -292,15 +291,10 @@
   }
 
   function showOnlyScreen(screenId) {
-    state.screenEpoch = (state.screenEpoch || 0) + 1;
     ["authScreen", "publicoDejemScreen", "appShell"].forEach(id => {
       const el = $(id);
-      if (!el) return;
-      const active = id === screenId;
-      el.classList.toggle("hidden", !active);
-      el.style.display = active ? "" : "none";
+      if (el) el.classList.toggle("hidden", id !== screenId);
     });
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function showAuthScreen(message, type = "info") {
@@ -313,10 +307,8 @@
   const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
 
   async function enterApp(opts = {}) {
-    if (state.inPublicDejem) return;
     state.inPublicDejem = false;
     showOnlyScreen("appShell");
-    const epoch = state.screenEpoch;
     renderUserHeader();
     applyRoleVisibility();
     try { populateFilterSelects(); } catch (err) {
@@ -332,7 +324,6 @@
     }
 
     await refreshAllData({ forceOfficers: true, ...opts });
-    if (state.inPublicDejem || state.screenEpoch !== epoch) return;
     if (state.user && state.user.mustChangePassword) {
       openChangePasswordModal(true);
     }
@@ -413,11 +404,10 @@
         }
       }
 
-      if (state.inPublicDejem) return;
       populateCompanySelects();
       renderCurrentView();
     } catch (err) {
-      if (!state.inPublicDejem) toast(err.message);
+      toast(err.message);
     }
   }
 
@@ -1828,7 +1818,6 @@
         $("pdData").max = todayIso();
         if (!$("pdData").value) $("pdData").value = todayIso();
       }
-      pdRenderSections();
     };
     $("pdVoltar").onclick = () => {
       showAuthScreen();
@@ -2589,10 +2578,9 @@
       setConnStatus("warn", "Web App não configurado");
     }
     if (loadSession()) {
-      const bootEpoch = state.screenEpoch;
       try {
         const me = await apiCall("me");
-        if (state.inPublicDejem || state.screenEpoch !== bootEpoch) return;
+        if (state.inPublicDejem) return;
         if (me && me.user) {
           saveSession(state.token, me.user);
           await enterApp();
@@ -2600,7 +2588,7 @@
         }
       } catch (e) {
         clearSession();
-        if (state.inPublicDejem || state.screenEpoch !== bootEpoch) return;
+        if (state.inPublicDejem) return;
       }
     }
     if (!state.inPublicDejem) showAuthScreen();
