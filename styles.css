@@ -53,7 +53,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.hidden {
+.hidden,
+[hidden] {
+  display: none !important;
+}
+
+/* Isolamento rígido entre telas raiz: impede mescla entre login, Delegada/Dejem e painel */
+body[data-active-screen="auth"] #publicoDejemScreen,
+body[data-active-screen="auth"] #appShell,
+body[data-active-screen="publico-dejem"] #authScreen,
+body[data-active-screen="publico-dejem"] #appShell,
+body[data-active-screen="app"] #authScreen,
+body[data-active-screen="app"] #publicoDejemScreen {
   display: none !important;
 }
 
@@ -691,6 +702,13 @@ textarea {
   outline: none;
   border-color: var(--accent-hover);
   box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28);
+}
+
+.input.input-error,
+.select.input-error,
+.textarea.input-error {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
 }
 
 .input[readonly],
