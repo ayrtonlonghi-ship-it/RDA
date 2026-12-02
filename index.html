@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=394" />
+  <link rel="stylesheet" href="styles.css?v=395" />
 </head>
 <body>
 
@@ -176,7 +176,13 @@
         <!-- ATIVIDADE -->
         <div class="pub-card pub-card-accent" id="pubActivityCard">
           <h2 class="pub-activity-title">ATIVIDADE <span class="req">*</span></h2>
-          <p class="pub-activity-sub">Selecione a atividade antes de preencher os resultados.</p>
+          <p class="pub-activity-sub">Selecione a companhia e a atividade antes de preencher os resultados.</p>
+          <div class="field-group pub-company-field">
+            <label class="field-label" for="pubCompany">Companhia <span class="req">*</span></label>
+            <select id="pubCompany" class="input">
+              <option value="">Selecione a companhia</option>
+            </select>
+          </div>
           <div class="pub-activity-toggle" role="radiogroup" aria-label="Atividade">
             <label class="pub-activity-opt">
               <input type="radio" name="pubAtividade" value="DEJEM" />
@@ -906,6 +912,7 @@
                   <p>Defina o ID da planilha modelo diário e o ID da pasta do Drive específicos de cada companhia (opcional — em branco usa o padrão acima).</p>
                 </div>
               </div>
+              <button id="btnCheckTemplates" class="btn btn-secondary" type="button" title="Abre cada modelo e pasta configurados e confere se os IDs estão corretos">Verificar IDs</button>
             </div>
             <div class="table-wrap">
               <table class="data-table company-config-table">
@@ -920,6 +927,7 @@
                 <tbody id="companyConfigBody"></tbody>
               </table>
             </div>
+            <div id="templateCheckResult" class="hidden" style="margin-top:14px;"></div>
           </div>
 
           <div id="adminSheetConfigCard2" class="card admin-only">
@@ -1115,9 +1123,9 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=394"></script>
-  <script src="schema.js?v=394"></script>
-  <script src="app.js?v=394"></script>
-  <script src="publico.js?v=394"></script>
+  <script src="config.js?v=395"></script>
+  <script src="schema.js?v=395"></script>
+  <script src="app.js?v=395"></script>
+  <script src="publico.js?v=395"></script>
 </body>
 </html>
