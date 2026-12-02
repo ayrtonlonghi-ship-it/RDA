@@ -64,6 +64,9 @@
     if (s.sub) s.sub.ids.forEach(id => ALL_IDS.push(id));
   });
 
+  const COMPANHIAS = (SCHEMA.COMPANHIAS && SCHEMA.COMPANHIAS.length)
+    ? SCHEMA.COMPANHIAS : ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+
   const st = {
     atividade: "",
     values: {},
@@ -233,14 +236,16 @@
   function updateActivityUi() {
     const a = st.atividade;
     document.querySelectorAll('input[name="pubAtividade"]').forEach(r => { r.checked = r.value === a; });
+    const comp = $("pubCompany").value;
     $("pubActivityStatus").textContent = a
-      ? `${a} selecionada. Escolha o turno e preencha os dados deste serviço.`
+      ? `${a}${comp ? ` da ${comp}` : ""} selecionada. ${comp ? "Escolha o turno e preencha os dados deste serviço." : "Selecione também a companhia."}`
       : "Nenhuma atividade selecionada.";
     const nome = titleCase(abaOpName());
     $("pubResultsTitle").textContent = `Resultados do RDA da equipe ${a ? nome : "Delegada/Dejem"}`;
     $("pubRoutingText").textContent =
       "Visibilidade, efetivo, viaturas de 04 rodas, ocorrências criminais, crimes e itens apreendidos alimentam a aba RDA, " +
-      `na coluna da equipe e do turno. Fiscalização, condutores, autuações e remoções alimentam a aba ${a ? abaOpName() : "DEJEM ou DELEGADA"}.`;
+      `na coluna da equipe e do turno. Fiscalização, condutores, autuações e remoções alimentam a aba ${a ? abaOpName() : "DEJEM ou DELEGADA"}` +
+      (comp ? `, na planilha do dia da ${comp}.` : ", na planilha do dia da companhia selecionada.");
     document.querySelectorAll("[data-aba-op]").forEach(el => { el.textContent = `Aba ${abaOpName()}`; });
     $("pubNoActivity").classList.toggle("hidden", !!a);
     $("pubSectionsInner").classList.toggle("hidden", !a);
@@ -276,6 +281,7 @@
   // ===== estado <-> formulário =====
   function headerFields() {
     return {
+      company: $("pubCompany").value,
       nome: $("pubNome").value.replace(/\s+/g, " ").trim().toUpperCase(),
       re: formatRe($("pubRe").value),
       idEscala: $("pubEscala").value.replace(/\s+/g, " ").trim().toUpperCase(),
@@ -291,6 +297,7 @@
   }
 
   function setHeaderFields(h) {
+    $("pubCompany").value = COMPANHIAS.includes(h.company) ? h.company : "";
     $("pubNome").value = h.nome || "";
     $("pubRe").value = h.re || "";
     $("pubEscala").value = h.idEscala || "";
@@ -369,7 +376,7 @@
     $("pubBtnReview").textContent = ed ? "Revisar e enviar correção" : "Revisar e enviar";
     if (ed) {
       $("pubEditingText").textContent =
-        `Protocolo ${ed.protocolo} · ${ed.atividade} · ${dateBr(ed.date)} · ${ed.shift}. Ao enviar, o lançamento anterior será substituído na planilha.`;
+        `Protocolo ${ed.protocolo} · ${ed.company || ""} · ${ed.atividade} · ${dateBr(ed.date)} · ${ed.shift}. Ao enviar, o lançamento anterior será substituído na planilha.`;
     }
   }
 
@@ -380,7 +387,7 @@
     st.bos = (l.bo || []).map(b => Object.assign(emptyBo(), b));
     if (!st.bos.length) st.bos = [emptyBo()];
     setHeaderFields({
-      nome: l.nome, re: l.re, idEscala: l.idEscala, date: l.date, shift: l.shift,
+      company: l.company, nome: l.nome, re: l.re, idEscala: l.idEscala, date: l.date, shift: l.shift,
       pelotao: l.pelotao, location: l.location, area: l.area,
       startTime: l.startTime, endTime: l.endTime, notes: l.notes
     });
@@ -416,6 +423,7 @@
     document.querySelectorAll("#pubForm .invalid").forEach(el => el.classList.remove("invalid"));
     const h = headerFields();
 
+    if (!h.company) return { msg: "Selecione a companhia.", el: markInvalid($("pubCompany")) };
     if (!st.atividade) {
       const t = document.querySelector(".pub-activity-toggle");
       t.classList.add("invalid");
@@ -468,6 +476,7 @@
     ALL_IDS.forEach(id => { values[id] = Number(st.values[id]); });
     return {
       registro: {
+        company: h.company,
         atividade: st.atividade,
         nome: h.nome, re: h.re, idEscala: h.idEscala,
         date: h.date, shift: h.shift, pelotao: h.pelotao,
@@ -503,6 +512,7 @@
     const row = (k, v) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
     const servico = `
       <div class="pub-review-group"><h3>Serviço</h3><table class="pub-review-table">
+        ${row("Companhia", p.company)}
         ${row("Atividade", p.atividade)}
         ${row("Data de início", dateBr(p.date))}
         ${row("Turno", p.shift)}
@@ -581,6 +591,7 @@
     const dd = (k, v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
     $("pubSuccessData").innerHTML =
       dd("Protocolo", l.protocolo || "—") +
+      dd("Companhia", l.company || "—") +
       dd("Atividade", `${l.atividade || ""} · ${l.shift || ""}`) +
       dd("Data de início", dateBr(l.date)) +
       dd("Responsável", `${l.nome || ""} (${l.re || ""})`) +
@@ -607,6 +618,13 @@
       e.preventDefault();
       history.pushState("", document.title, location.pathname + location.search);
       leavePublic();
+    });
+
+    $("pubCompany").addEventListener("change", () => {
+      $("pubCompany").classList.remove("invalid");
+      document.querySelectorAll(".pub-inline-err").forEach(el => el.remove());
+      updateActivityUi();
+      scheduleDraft();
     });
 
     document.querySelectorAll('input[name="pubAtividade"]').forEach(r => {
@@ -717,6 +735,8 @@
 
   window.addEventListener("DOMContentLoaded", () => {
     if (!$("publicScreen")) return;
+    $("pubCompany").insertAdjacentHTML("beforeend",
+      COMPANHIAS.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join(""));
     renderSections();
     bind();
     resetForm();
