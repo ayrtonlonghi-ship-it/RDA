@@ -1,4 +1,4 @@
-// Schema oficial da 2ª Cia / 1º BPTran sincronizado com a planilha diária
+// Schema oficial do 1º BPTran (todas as companhias) sincronizado com a planilha diária
 // ATENÇÃO: DEJEM_DELEGADA_RDA_ALLOWED deve espelhar INDICADORES_SERVICO_RDA
 // + INDICADORES_COLUNA_RDA_DEJEM_DELEGADA do Codigo.gs. Se um lado mudar, o outro TAMBÉM.
 // Verificado sincronizado na versão 3.6 do Codigo.gs (r53/AIIPPP incluído no backend).
@@ -17,19 +17,17 @@ window.RDA_SCHEMA = (() => {
   // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
   const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
 
-  // Equipes por companhia: a 2ª Cia usa a lista completa; as demais usam uma
-  // estrutura genérica até receberem a lista oficial. Edite aqui se necessário.
-  const EQUIPES_2CIA = EQUIPES;
-  const EQUIPES_GENERICAS = ["ADM", "Sv Dia", "1º Pelotão", "2º Pelotão", "3º Pelotão"];
+  // Equipes por companhia: TODAS as companhias usam a lista completa (v3.9).
+  // Para dar uma lista diferente a uma companhia, troque o valor dela aqui.
   const EQUIPES_POR_COMPANHIA = {
-    "1ª Cia": EQUIPES_GENERICAS,
-    "2ª Cia": EQUIPES_2CIA,
-    "3ª Cia": EQUIPES_GENERICAS,
-    "4ª Cia": EQUIPES_GENERICAS,
-    "PTT": ["ADM", "PTT 1", "PTT 2", "PTT 3"]
+    "1ª Cia": EQUIPES,
+    "2ª Cia": EQUIPES,
+    "3ª Cia": EQUIPES,
+    "4ª Cia": EQUIPES,
+    "PTT": EQUIPES
   };
   function equipesDaCompanhia(companhia) {
-    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES_GENERICAS;
+    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;
   }
 
   const TURNOS = ["Matutino", "Vespertino", "Noturno"];
@@ -226,6 +224,10 @@ window.RDA_SCHEMA = (() => {
     "DELEGADA": { name: "DELEGADA", color: ATIVIDADE_CORES["DELEGADA"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
     "OPERAÇÃO DIVERSA": { name: "OPERAÇÃO DIVERSA", color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"], isOperation: true, sections: STD_OP_SECTIONS(false, false) }
   };
+
+  // BO / BOPM em TODAS as atividades (v3.9): os registros vão para o quadro
+  // "Cód da natureza do BO e BOPM" da aba RDA da planilha da companhia.
+  Object.values(ATIVIDADES).forEach(a => { a.supportsBo = true; });
 
   return {
     EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
