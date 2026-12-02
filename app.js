@@ -45,6 +45,7 @@
     officers: [],
     dailySheets: [],
     monthConfig: { folderId: "", templateId: CFG.TEMPLATE_SPREADSHEET_ID || "" },
+    monthlyInfo: null,
     editingLaunch: null,
     formValues: {},
     formBos: [],
@@ -52,7 +53,8 @@
     collapsedSections: new Set(),
     selectedLaunchIds: new Set(),
     resetPending: false,
-    registerPending: false
+    registerPending: false,
+    inPublicDejem: false
   };
 
   // ===== UTILITÁRIOS =====
@@ -250,18 +252,63 @@
     showAuthAlert("");
   }
 
+  function defaultCompany() {
+    return (CFG.COMPANHIA || "2ª Cia").trim();
+  }
+
+  function companySlug() {
+    return defaultCompany()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^0-9A-Za-z]/g, "")
+      .toUpperCase() || "CIA";
+  }
+
+  function applyUnitConfig() {
+    const companyLabel = CFG.COMPANY_NAME || defaultCompany().toUpperCase();
+    const battalionLabel = CFG.BATTALION_NAME || "1º BPTRAN";
+    const unitTitle = CFG.UNIT_TITLE || `RDA - ${companyLabel}`;
+    const unitSub = CFG.UNIT_SUBTITLE || `${battalionLabel} · TRÂNSITO`;
+
+    document.title = `${unitTitle} | ${battalionLabel}`;
+    if ($("authUnitTitle")) $("authUnitTitle").textContent = unitTitle.replace(" - ", " · ");
+    if ($("authUnitSub")) $("authUnitSub").textContent = unitSub;
+    if ($("topBrandTitle")) $("topBrandTitle").textContent = `RELATÓRIO DIÁRIO DE ATIVIDADES | ${companyLabel}`;
+    if ($("topBrandSub")) $("topBrandSub").textContent = unitSub;
+    if ($("sidebarTitle")) $("sidebarTitle").textContent = unitTitle;
+    if ($("sidebarSub")) $("sidebarSub").textContent = "TRÂNSITO";
+    if ($("sidebarFooterUnit")) $("sidebarFooterUnit").textContent = `${battalionLabel} · ${defaultCompany()} P3`;
+    if ($("rgEyebrow")) $("rgEyebrow").textContent = `${companyLabel} · ${battalionLabel}`;
+    if ($("sheetConfigTitle")) $("sheetConfigTitle").textContent = `Pasta mensal e modelo padrão (${defaultCompany()})`;
+    if ($("pdHeaderSub")) $("pdHeaderSub").textContent = `ACESSO SEM LOGIN · ${defaultCompany()} · informe os dados e resultados deste serviço`;
+
+    const regComp = $("regCompany");
+    if (regComp) {
+      const comps = listaCompanhias();
+      regComp.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      if (comps.some(c => c.nome === defaultCompany())) regComp.value = defaultCompany();
+    }
+  }
+
+  function showOnlyScreen(screenId) {
+    ["authScreen", "publicoDejemScreen", "appShell"].forEach(id => {
+      const el = $(id);
+      if (el) el.classList.toggle("hidden", id !== screenId);
+    });
+  }
+
   function showAuthScreen(message, type = "info") {
-    $("appShell").classList.add("hidden");
-    $("authScreen").classList.remove("hidden");
+    state.inPublicDejem = false;
+    showOnlyScreen("authScreen");
     switchAuthMode("loginForm");
     if (message) showAuthAlert(message, type);
   }
 
   const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
 
-  async function enterApp() {
-    $("authScreen").classList.add("hidden");
-    $("appShell").classList.remove("hidden");
+  async function enterApp(opts = {}) {
+    state.inPublicDejem = false;
+    showOnlyScreen("appShell");
     renderUserHeader();
     applyRoleVisibility();
     try { populateFilterSelects(); } catch (err) {
@@ -276,7 +323,7 @@
       startNewLaunch();
     }
 
-    await refreshAllData();
+    await refreshAllData({ forceOfficers: true, ...opts });
     if (state.user && state.user.mustChangePassword) {
       openChangePasswordModal(true);
     }
@@ -303,42 +350,73 @@
   }
 
   // ===== CARREGAMENTO DE DADOS =====
-  // Consultas em SEQUÊNCIA (não em paralelo): cada requisição executa no Apps Script
-  // e disputa o mesmo cadeado global; em paralelo elas derrubavam umas às outras com
-  // "O bloqueio expirou..." quando o servidor estava processando um envio pesado.
-  async function refreshAllData() {
+  // Usa a ação combinada getDashboardData (1 única ida ao Apps Script) com fallback
+  // automático para chamadas sequenciais caso o script implantado ainda seja anterior à v3.9.6.
+  async function refreshAllData(opts = {}) {
     try {
-      const launchRes = await apiCall("listLaunches", { month: state.month });
-      state.launches = launchRes.launches || [];
+      const needOfficers = isAdmin() && (Boolean(opts.forceOfficers) || state.officers.length === 0);
+      let usedCombined = false;
       try {
-        const compRes = await apiCall("listCompanies");
-        if (compRes && compRes.companies) state.companies = compRes.companies;
-      } catch (e) {}
-      renderCurrentView();
-      populateCompanySelects();
-
-      if (isAdmin()) {
-        const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
-        if (sheetRes) {
-          state.dailySheets = sheetRes.days || [];
-          if (sheetRes.config) state.monthConfig = sheetRes.config;
+        const dash = await apiCall("getDashboardData", {
+          month: state.month,
+          company: state.dailyCompany,
+          includeOfficers: needOfficers
+        });
+        state.launches = dash.launches || [];
+        if (dash.companies) state.companies = dash.companies;
+        if (isAdmin()) {
+          state.dailySheets = dash.dailySheets || [];
+          if (dash.monthConfig) state.monthConfig = dash.monthConfig;
+          state.monthlyInfo = dash.monthlyInfo || null;
+          if (Array.isArray(dash.officers)) state.officers = dash.officers;
         }
-        try {
-          const monthlyRes = await apiCall("getMonthlyInfo", { month: state.month });
-          state.monthlyInfo = monthlyRes && monthlyRes.info ? monthlyRes.info : null;
-        } catch (e) {
-          state.monthlyInfo = null;
+        usedCombined = true;
+      } catch (errDash) {
+        if (!/não reconhecida|not recognized/i.test(String(errDash && errDash.message))) {
+          throw errDash;
         }
-        const offRes = await apiCall("listOfficers");
-        if (offRes && offRes.officers) state.officers = offRes.officers;
-        renderCurrentView();
       }
+
+      if (!usedCombined) {
+        const launchRes = await apiCall("listLaunches", { month: state.month });
+        state.launches = launchRes.launches || [];
+        try {
+          const compRes = await apiCall("listCompanies");
+          if (compRes && compRes.companies) state.companies = compRes.companies;
+        } catch (e) {}
+
+        if (isAdmin()) {
+          const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
+          if (sheetRes) {
+            state.dailySheets = sheetRes.days || [];
+            if (sheetRes.config) state.monthConfig = sheetRes.config;
+          }
+          try {
+            const monthlyRes = await apiCall("getMonthlyInfo", { month: state.month });
+            state.monthlyInfo = monthlyRes && monthlyRes.info ? monthlyRes.info : null;
+          } catch (e) {
+            state.monthlyInfo = null;
+          }
+          if (needOfficers) {
+            const offRes = await apiCall("listOfficers");
+            if (offRes && offRes.officers) state.officers = offRes.officers;
+          }
+        }
+      }
+
+      populateCompanySelects();
+      renderCurrentView();
     } catch (err) {
       toast(err.message);
     }
   }
 
   // ===== NAVEGAÇÃO =====
+  function setSidebarOpen(open) {
+    $("sidebar").classList.toggle("open", !!open);
+    if ($("sidebarBackdrop")) $("sidebarBackdrop").classList.toggle("hidden", !open);
+  }
+
   function setView(viewName) {
     if (ADMIN_VIEWS.has(viewName) && !isAdmin()) {
       toast("Acesso restrito ao Administrador.");
@@ -352,7 +430,7 @@
     document.querySelectorAll(".nav-item").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
-    $("sidebar").classList.remove("open");
+    setSidebarOpen(false);
     // 2) renderiza o conteúdo; se algo falhar, mostra o motivo em vez de tela travada
     try {
       renderCurrentView();
@@ -407,15 +485,32 @@
 
   function populateCompanySelects() {
     const comps = listaCompanhias();
-    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany"];
-    compSelects.forEach(id => {
+    const compFilterSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany"];
+    compFilterSelects.forEach(id => {
       const sel = $(id);
       if (!sel) return;
       const prev = sel.value || "ALL";
       sel.innerHTML = `<option value="ALL">Todas as companhias</option>` +
         comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
-      sel.value = prev;
+      sel.value = (prev === "ALL" || comps.some(c => c.nome === prev)) ? prev : "ALL";
     });
+
+    ["fCompany", "ofCompany", "regCompany"].forEach(id => {
+      const sel = $(id);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      if (prev && comps.some(c => c.nome === prev)) sel.value = prev;
+      else if (comps.some(c => c.nome === defaultCompany())) sel.value = defaultCompany();
+    });
+
+    const compSel = $("selDailyCompany");
+    if (compSel) {
+      const prev = compSel.value || state.dailyCompany || (state.user && state.user.companhia) || defaultCompany();
+      compSel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+      if (comps.some(c => c.nome === prev)) compSel.value = prev;
+      state.dailyCompany = compSel.value;
+    }
   }
 
   function populateTeamOptions(sel, companhia) {
@@ -560,7 +655,7 @@
 
   function canDeleteLaunch(item) {
     if (!item || item.deleted) return false;
-    return isAdmin() || (state.user && state.user.re === item.responsavelRe);
+    return isAdmin() || (state.user && norm(state.user.re) === norm(item.responsavelRe));
   }
 
   function updateBulkDeleteUI(visibleList) {
@@ -717,7 +812,7 @@
     $("fOperation").disabled = false;
 
     $("fDate").value = todayIso();
-    const compUser = state.user && state.user.companhia ? state.user.companhia : "2ª Cia";
+    const compUser = state.user && state.user.companhia ? state.user.companhia : defaultCompany();
     if ($("fCompany")) {
       $("fCompany").value = compUser;
       $("fCompany").disabled = !isAdmin();
@@ -754,11 +849,18 @@
 
     $("fDate").value = launch.date || todayIso();
     if ($("fCompany")) {
-      $("fCompany").value = launch.company || (state.user && state.user.companhia) || "2ª Cia";
+      $("fCompany").value = launch.company || (state.user && state.user.companhia) || defaultCompany();
       $("fCompany").disabled = !isAdmin();
     }
-    populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
-    $("fTeam").value = launch.team || "ADM";
+    const teamSel = $("fTeam");
+    populateTeamOptions(teamSel, $("fCompany") ? $("fCompany").value : "");
+    if (launch.team && !Array.from(teamSel.options).some(o => o.value === launch.team)) {
+      const opt = document.createElement("option");
+      opt.value = launch.team;
+      opt.textContent = launch.team;
+      teamSel.appendChild(opt);
+    }
+    teamSel.value = launch.team || "ADM";
     $("fOperation").value = launch.operation || "RDA";
     $("fOperation").disabled = true; // preserva chave única no Sheets diário
     $("fShift").value = launch.shift || "";
@@ -806,7 +908,7 @@
       if (!raw) return;
       const d = JSON.parse(raw);
       if (d.date) $("fDate").value = d.date;
-      if (d.team) $("fTeam").value = d.team;
+      if (d.team && Array.from($("fTeam").options).some(o => o.value === d.team)) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
       if (d.endTime) $("fEndTime").value = d.endTime;
@@ -1114,18 +1216,23 @@
   }
 
   // ===== VIEW 4: LANÇAMENTOS =====
-  function renderLancamentos() {
-    const team = $("lcFilterTeam").value || "ALL";
-    const activity = $("lcFilterActivity").value || "ALL";
-    const date = $("lcFilterDate").value || "";
-    const search = $("lcSearch").value || "";
-    const showDeleted = $("lcShowDeleted").checked;
-    const company = $("lcFilterCompany") ? ($("lcFilterCompany").value || "ALL") : "ALL";
+  function getLcFilterParams() {
+    return {
+      company: $("lcFilterCompany") ? ($("lcFilterCompany").value || "ALL") : "ALL",
+      team: $("lcFilterTeam").value || "ALL",
+      activity: $("lcFilterActivity").value || "ALL",
+      date: $("lcFilterDate").value || "",
+      search: $("lcSearch").value || "",
+      includeDeleted: $("lcShowDeleted").checked
+    };
+  }
 
+  function renderLancamentos() {
+    const params = getLcFilterParams();
     const deletedCount = state.launches.filter(x => x.deleted).length;
     $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${deletedCount})`;
 
-    const filtered = filterLaunches({ team, activity, date, search, company, includeDeleted: showDeleted });
+    const filtered = filterLaunches(params);
     $("lcCountTitle").textContent = `${filtered.length} ${filtered.length === 1 ? "lançamento encontrado" : "lançamentos encontrados"}`;
     $("lcMonthPill").textContent = formatMonthLabel(state.month);
 
@@ -1145,27 +1252,19 @@
     const vals = item.values || {};
 
     $("detailTitle").textContent = `${item.operation} · ${formatDateBr(item.date)}`;
-    $("detailSub").textContent = `${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
+    $("detailSub").textContent = `${item.company || defaultCompany()} · ${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
 
     let body = `
       <div class="form-grid-2" style="margin-bottom:14px;">
+        <div><strong>Companhia:</strong> ${esc(item.company || defaultCompany())}</div>
         <div><strong>Local:</strong> ${esc(item.location || "—")}</div>
         <div><strong>Área/CPA:</strong> ${esc(item.area || "—")}</div>
         <div><strong>Horário:</strong> ${esc(item.startTime && item.endTime ? `${item.startTime} às ${item.endTime}` : "—")}</div>
+        ${item.osNumber ? `<div><strong>OS Nº:</strong> ${esc(item.osNumber)}</div>` : ""}
+        ${item.escalaId ? `<div><strong>ID da escala:</strong> ${esc(item.escalaId)}</div>` : ""}
         <div><strong>Drive:</strong> ${driveBadgeHtml(item)}</div>
       </div>
     `;
-
-    // Lançamentos feitos pelo acesso sem login (Delegada/Dejem)
-    if (item.origem === "SEM_LOGIN" || item.idEscala) {
-      body += `
-        <div class="auth-alert info" style="margin-bottom:14px;">
-          <strong>Acesso sem login (Delegada/Dejem)</strong> — identificação declarada pelo responsável.<br />
-          ID da escala: <strong>${esc(item.idEscala || "—")}</strong>
-          ${item.pelotao ? ` · Equipe / pelotão: <strong>${esc(item.pelotao)}</strong>` : ""}
-        </div>
-      `;
-    }
 
     if (item.driveError) {
       body += `<div class="auth-alert error">Motivo no Drive: ${esc(item.driveError)}</div>`;
@@ -1186,7 +1285,7 @@
 
     if (item.bo && item.bo.length) {
       body += `<div class="ind-section-title">BOs / BOPMs</div>` + item.bo.map(b =>
-        `<div class="ind-row"><span>VTR ${esc(b.vehicle)} · Talão ${esc(b.ticket)} · ${esc(b.nature)}${b.bopc ? ` · BOPC ${esc(b.bopc)}` : ""}</span><strong>${esc(b.station)}</strong></div>`
+        `<div class="ind-row"><span>VTR ${esc(b.vehicle)} · Talão ${esc(b.ticket)} · ${esc(b.nature)}</span><strong>${esc(b.station)}</strong></div>`
       ).join("");
     }
     if (item.notes) {
@@ -1197,8 +1296,8 @@
     body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
     $("detailBody").innerHTML = body;
 
-    const canEdit = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
-    const canDelete = !item.deleted && (isAdmin() || (state.user && state.user.re === item.responsavelRe));
+    const canEdit = !item.deleted && (isAdmin() || (state.user && norm(state.user.re) === norm(item.responsavelRe) && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
+    const canDelete = !item.deleted && (isAdmin() || (state.user && norm(state.user.re) === norm(item.responsavelRe)));
 
     const actions = [
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
@@ -1258,7 +1357,7 @@
     const q = norm($("officerSearch").value);
     const filtered = state.officers.filter(o => {
       if (!q) return true;
-      return norm(`${o.name} ${o.re} ${o.team} ${o.email} ${o.role}`).includes(q);
+      return norm(`${o.name} ${o.re} ${o.companhia} ${o.team} ${o.email} ${o.role}`).includes(q);
     });
 
     $("officerCountLabel").textContent = `${filtered.length} de ${state.officers.length} policiais`;
@@ -1275,7 +1374,10 @@
           <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
         </td>
         <td>${esc(o.re)}</td>
-        <td>${esc(o.team)}</td>
+        <td>
+          <div class="cell-main">${esc(o.companhia || defaultCompany())}</div>
+          <div class="cell-sub">${esc(o.team)}</div>
+        </td>
         <td>${esc(o.email || "—")}</td>
         <td>
           <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
@@ -1294,12 +1396,15 @@
   }
 
   function openOfficerModal(officer = null) {
+    const comp = officer ? (officer.companhia || defaultCompany()) : defaultCompany();
     $("ofId").value = officer ? officer.id : "";
     $("ofName").value = officer ? officer.name : "";
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
-    $("ofTeam").value = officer ? officer.team : "ADM";
-    if ($("ofCompany")) $("ofCompany").value = officer ? (officer.companhia || "2ª Cia") : "2ª Cia";
+    if ($("ofCompany")) $("ofCompany").value = comp;
+    populateTeamOptions($("ofTeam"), comp);
+    const targetTeam = officer ? officer.team : "ADM";
+    $("ofTeam").value = Array.from($("ofTeam").options).some(o => o.value === targetTeam) ? targetTeam : "ADM";
     $("ofRole").value = officer ? officer.role : "Policial";
     $("ofPass").value = "";
 
@@ -1343,6 +1448,18 @@
         : "A planilha mensal compilada ainda não foi gerada para este mês.";
     }
     if ($("btnDownloadMonthly")) $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
+
+    const compBody = $("companiesConfigBody");
+    if (compBody) {
+      compBody.innerHTML = comps.map(c => `
+        <tr data-comp-row="${esc(c.nome)}">
+          <td><strong>${esc(c.nome)}</strong></td>
+          <td><input class="input" type="text" data-comp-template="${esc(c.nome)}" value="${esc(c.templateIdDiario || "")}" placeholder="ID modelo diário (opcional)" /></td>
+          <td><input class="input" type="text" data-comp-folder="${esc(c.nome)}" value="${esc(c.pastaId || "")}" placeholder="ID pasta Drive (opcional)" /></td>
+          <td><button class="btn btn-secondary btn-sm" type="button" data-save-company="${esc(c.nome)}" data-comp-id="${esc(c.id || "")}">Salvar</button></td>
+        </tr>
+      `).join("");
+    }
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
@@ -1437,18 +1554,14 @@
     $("expCopyBtn").onclick = async () => { await copyToClipboard(summaryTxt); toast("Resumo copiado."); };
     $("expWaBtn").onclick = () => { window.open("https://wa.me/?text=" + encodeURIComponent(summaryTxt), "_blank"); };
     $("expCsvBtn").onclick = () => {
-      const headers = ["Data", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
+      const headers = ["Data", "Companhia", "Equipe", "Turno", "Atividade", "Responsável", "RE", "Autuações", "Veículos Fiscalizados", "Veículos Removidos", "Ocorrências", "Efetivo"];
       const rows = filtered.map(it => {
         const k = computeLaunchKpis(it);
-        return [it.date, it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
+        return [it.date, it.company || defaultCompany(), it.team, it.shift, it.operation, it.responsavelNome, it.responsavelRe, k.autuacoes, k.veicFisc, k.veicRem, k.ocorrencias, k.efetivo]
           .map(x => `"${String(x == null ? "" : x).replaceAll('"', '""')}"`).join(";");
       });
       const csv = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `RDA_2CIA_${date || state.month}.csv`;
-      a.click();
+      triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8;" }), `RDA_${companySlug()}_${date || state.month}.csv`);
     };
   }
 
@@ -1473,7 +1586,7 @@
       const bin = atob(res.base64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || ("RDA_2CIA_" + date + ".xlsx"));
+      triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || (`RDA_${companySlug()}_${date}.xlsx`));
       toast("Planilha do dia baixada (.xlsx).");
       await refreshAllData();
     } catch (err) {
@@ -1491,7 +1604,7 @@
     try {
       const res = await apiCall("exportMonthCsv", { month: state.month });
       if (!res.csv) throw new Error("Resposta sem dados do servidor.");
-      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + state.month + ".csv"));
+      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || (`RDA_DADOS_${state.month}.csv`));
       toast("Dados do mês baixados (CSV — abre no Excel).");
     } catch (err) {
       toast(err.message);
@@ -1506,13 +1619,213 @@
     try {
       const res = await apiCall("exportDayCsv", { date, company: state.dailyCompany });
       if (!res.csv) throw new Error("Resposta sem dados do servidor.");
-      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || ("RDA_2CIA_DADOS_" + date + ".csv"));
+      triggerDownload(new Blob(["\uFEFF" + res.csv], { type: "text/csv;charset=utf-8;" }), res.filename || (`RDA_${companySlug()}_DADOS_${date}.csv`));
       toast("Dados do dia baixados (CSV — abre no Excel).");
     } catch (err) {
       toast(err.message);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
+  }
+
+  // ===== ACESSO PÚBLICO DELEGADA/DEJEM (sem login) =====
+  // Os dados vão DIRETO para a planilha da companhia deste site (CFG.COMPANHIA).
+  let pdValues = {};
+
+  function pdGetActivity() {
+    const el = document.querySelector('input[name="pdActivity"]:checked');
+    return el ? el.value : "";
+  }
+
+  function pdShowAlert(msg, type = "error") {
+    ["pdAlert", "pdBottomAlert"].forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      if (!msg) {
+        el.classList.add("hidden");
+        el.textContent = "";
+        return;
+      }
+      el.className = `auth-alert ${type === "success" ? "success" : "error"}`;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    });
+    if (msg && type !== "success" && $("pdBottomAlert")) {
+      $("pdBottomAlert").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  function pdRecalcTotals() {
+    Object.entries(SCHEMA.TOTAIS).forEach(([totalId, partIds]) => {
+      const sum = partIds.reduce((acc, pid) => acc + num(pdValues[pid]), 0);
+      const inp = document.querySelector(`[data-pd-metric="${totalId}"]`);
+      if (inp) inp.value = sum > 0 ? String(sum) : "0";
+    });
+  }
+
+  function pdRenderSections() {
+    const activity = pdGetActivity();
+    const wrap = $("pdSectionsWrap");
+    $("pdFormWrap").classList.toggle("hidden", !activity);
+    $("pdActivityHint").textContent = activity
+      ? `Atividade selecionada: ${activity} (${defaultCompany()}). Preencha os dados e os resultados — indicadores são opcionais (vazio = zero).`
+      : "Escolha uma das opções para continuar.";
+    if (!activity) { wrap.innerHTML = ""; return; }
+    const cfg = SCHEMA.ATIVIDADES[activity] || SCHEMA.ATIVIDADES["RDA"];
+    const validIds = new Set();
+    cfg.sections.forEach(sec => sec.fields.forEach(f => validIds.add(f.id)));
+    Object.keys(pdValues).forEach(k => { if (!validIds.has(k)) delete pdValues[k]; });
+
+    wrap.innerHTML = cfg.sections.map((sec, idx) => `
+      <div class="form-section-box" style="margin-bottom:14px;">
+        <div class="form-section-head" style="cursor:default;"><span class="form-section-title">${String(idx + 2).padStart(2, "0")} · ${esc(sec.title)}</span></div>
+        <div class="form-section-grid">
+          ${sec.fields.map(f => {
+            const isLocked = !!f.autoTotal || !!f.lockedInRda;
+            const val = isLocked ? "" : (pdValues[f.id] !== undefined ? pdValues[f.id] : "");
+            return `
+              <div class="metric-item ${isLocked ? "locked" : ""}">
+                <div>
+                  <div class="metric-item-label">${esc(f.label)}</div>
+                  ${isLocked ? `<div class="metric-item-sub">Calculado automaticamente</div>` : ""}
+                </div>
+                <input
+                  class="input metric-num-input"
+                  data-pd-metric="${esc(f.id)}"
+                  type="number"
+                  min="0"
+                  step="${f.step || "1"}"
+                  ${isLocked ? "readonly tabindex='-1'" : ""}
+                  placeholder="0"
+                  value="${esc(val)}"
+                />
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `).join("");
+    pdRecalcTotals();
+    wrap.querySelectorAll("[data-pd-metric]").forEach(inp => {
+      if (inp.readOnly) return;
+      inp.addEventListener("input", () => {
+        const v = inp.value;
+        if (v === "") delete pdValues[inp.dataset.pdMetric];
+        else pdValues[inp.dataset.pdMetric] = v;
+        pdRecalcTotals();
+      });
+    });
+  }
+
+  function pdResetForm(preserveFeedback = false) {
+    pdValues = {};
+    ["pdNome", "pdRe", "pdEscala", "pdEquipe", "pdLocal", "pdBatalhao", "pdHoraIni", "pdHoraFim", "pdNotes"].forEach(id => {
+      if ($(id)) $(id).value = "";
+    });
+    if ($("pdTurno")) $("pdTurno").value = "";
+    if ($("pdData")) {
+      $("pdData").value = todayIso();
+      $("pdData").max = todayIso();
+    }
+    document.querySelectorAll('input[name="pdActivity"]').forEach(r => { r.checked = false; });
+    pdRenderSections();
+    if (!preserveFeedback) {
+      if ($("pdStatus")) $("pdStatus").textContent = "";
+      pdShowAlert("");
+    }
+  }
+
+  async function pdEnviar() {
+    const btn = $("pdSubmit");
+    const activity = pdGetActivity();
+    if (!activity) { pdShowAlert("Escolha a atividade: DEJEM ou DELEGADA."); return; }
+    const nome = $("pdNome").value.trim().toUpperCase();
+    const re = $("pdRe").value.trim().toUpperCase();
+    const date = $("pdData").value;
+    const turno = $("pdTurno").value;
+    const local = $("pdLocal").value.trim();
+    const horaIni = $("pdHoraIni").value;
+    const horaFim = $("pdHoraFim").value;
+    if (!nome || !re || !date || !turno || !local || !horaIni || !horaFim) {
+      pdShowAlert("Preencha os campos obrigatórios (*): responsável, RE, data, turno, local e horários.");
+      return;
+    }
+    if (date > todayIso()) {
+      pdShowAlert("A data de início não pode ser futura.");
+      return;
+    }
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Enviando...";
+    pdShowAlert("");
+    $("pdStatus").textContent = "Enviando lançamento para a planilha...";
+    try {
+      const cleanValues = {};
+      Object.keys(pdValues).forEach(k => {
+        if (SCHEMA.TOTAIS && SCHEMA.TOTAIS[k]) return;
+        const n = Number(pdValues[k]);
+        if (Number.isFinite(n) && n >= 0) cleanValues[k] = n;
+      });
+      const data = await apiCall("delegadaSubmit", {
+        company: defaultCompany(),
+        activity: activity,
+        turno: turno,
+        responsavelNome: nome,
+        responsavelRe: re,
+        registro: {
+          date: date,
+          team: $("pdEquipe").value.trim(),
+          shift: turno,
+          operation: activity,
+          startTime: horaIni,
+          endTime: horaFim,
+          location: local,
+          area: $("pdBatalhao").value.trim(),
+          escalaId: $("pdEscala") ? $("pdEscala").value.trim() : "",
+          notes: $("pdNotes") ? $("pdNotes").value.trim() : "",
+          values: cleanValues
+        }
+      }, { skipAuth: true });
+
+      let msg = `Lançamento registrado com sucesso na ${data.company || defaultCompany()}!`;
+      if (data.planilha && data.planilha.url) {
+        msg += " A planilha do dia da companhia foi atualizada.";
+      } else if (data.aviso) {
+        msg += " " + data.aviso;
+      }
+      pdResetForm(true);
+      pdShowAlert(msg, "success");
+      $("pdStatus").textContent = "Comprovante: lançamento enviado às " + new Date().toLocaleTimeString("pt-BR") + ".";
+      toast("Lançamento Delegada/Dejem enviado!");
+      if ($("pdAlert")) $("pdAlert").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (err) {
+      $("pdStatus").textContent = "Falha no envio: " + err.message;
+      pdShowAlert(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  function initPublicoDejem() {
+    if (!$("btnPublicoDejem")) return;
+    $("btnPublicoDejem").onclick = () => {
+      state.inPublicDejem = true;
+      showOnlyScreen("publicoDejemScreen");
+      pdShowAlert("");
+      if ($("pdStatus")) $("pdStatus").textContent = "";
+      if ($("pdData")) {
+        $("pdData").max = todayIso();
+        if (!$("pdData").value) $("pdData").value = todayIso();
+      }
+    };
+    $("pdVoltar").onclick = () => {
+      showAuthScreen();
+    };
+    document.querySelectorAll('input[name="pdActivity"]').forEach(r => {
+      r.addEventListener("change", pdRenderSections);
+    });
+    $("pdSubmit").onclick = pdEnviar;
   }
 
   // ===== EVENTOS =====
@@ -1564,7 +1877,7 @@
       return /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(String(email || "").trim());
     }
 
-    ["regName", "ofName", "regRe", "loginRe", "resetRe", "ofRe"].forEach((id) => {
+    ["regName", "ofName", "regRe", "loginRe", "resetRe", "ofRe", "pdNome", "pdRe"].forEach((id) => {
       const el = $(id);
       if (el) {
         el.addEventListener("input", () => {
@@ -1641,10 +1954,12 @@
             name: regName,
             re: $("regRe").value.trim(),
             email: regEmail,
+            company: $("regCompany") ? $("regCompany").value : defaultCompany(),
             password: pass
           }, { skipAuth: true });
 
           $("registerForm").reset();
+          if ($("regCompany")) $("regCompany").value = defaultCompany();
           showAuthAlert("Cadastro concluído! Aguarde o Administrador ativar o seu acesso na aba Policiais.", "success");
           setTimeout(() => switchAuthMode("loginForm"), 2200);
         } catch (err) {
@@ -1656,7 +1971,8 @@
     }
 
     // Header / Sidebar / Nav
-    $("mobileMenuBtn").onclick = () => $("sidebar").classList.toggle("open");
+    $("mobileMenuBtn").onclick = () => setSidebarOpen(!$("sidebar").classList.contains("open"));
+    if ($("sidebarBackdrop")) $("sidebarBackdrop").onclick = () => setSidebarOpen(false);
     $("btnLogout").onclick = () => { tryServerLogout(); clearSession(); showAuthScreen("Você saiu do sistema.", "info"); };
     $("btnSwitchUser").onclick = () => { tryServerLogout(); clearSession(); showAuthScreen("Entre com o usuário desejado.", "info"); };
     $("userProfileBtn").onclick = () => openChangePasswordModal(false);
@@ -1679,17 +1995,18 @@
     });
 
     document.querySelectorAll(".btn-refresh-data").forEach(btn => {
-      btn.onclick = () => refreshAllData();
+      btn.onclick = () => refreshAllData({ forceOfficers: state.view === "policiais" });
     });
 
     $("btnViewAllLancamentos").onclick = () => setView("lancamentos");
     $("btnExportDay").onclick = openDayExportModal;
 
     // Filtros Resumo Mensal
-    ["rmFilterTeam", "rmFilterActivity", "rmFilterDate"].forEach(id => {
-      $(id).onchange = renderResumoMensal;
+    ["rmFilterCompany", "rmFilterTeam", "rmFilterActivity", "rmFilterDate"].forEach(id => {
+      if ($(id)) $(id).onchange = renderResumoMensal;
     });
     $("rmClearFilters").onclick = () => {
+      if ($("rmFilterCompany")) $("rmFilterCompany").value = "ALL";
       $("rmFilterTeam").value = "ALL";
       $("rmFilterActivity").value = "ALL";
       $("rmFilterDate").value = "";
@@ -1697,10 +2014,11 @@
     };
 
     // Filtros Resumo Geral
-    ["rgFilterTeam", "rgFilterDate"].forEach(id => {
-      $(id).onchange = renderResumoGeral;
+    ["rgFilterCompany", "rgFilterTeam", "rgFilterDate"].forEach(id => {
+      if ($(id)) $(id).onchange = renderResumoGeral;
     });
     $("rgClearFilters").onclick = () => {
+      if ($("rgFilterCompany")) $("rgFilterCompany").value = "ALL";
       $("rgFilterTeam").value = "ALL";
       $("rgFilterDate").value = "";
       renderResumoGeral();
@@ -1726,11 +2044,12 @@
     };
 
     // Filtros Lançamentos
-    ["lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
-      $(id).onchange = renderLancamentos;
+    ["lcFilterCompany", "lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
+      if ($(id)) $(id).onchange = renderLancamentos;
     });
     $("lcSearch").oninput = renderLancamentos;
     $("lcClearFilters").onclick = () => {
+      if ($("lcFilterCompany")) $("lcFilterCompany").value = "ALL";
       $("lcFilterTeam").value = "ALL";
       $("lcFilterActivity").value = "ALL";
       $("lcFilterDate").value = "";
@@ -1749,14 +2068,7 @@
           if (checked) state.selectedLaunchIds.add(id);
           else state.selectedLaunchIds.delete(id);
         });
-        const visible = filterLaunches({
-          team: $("lcFilterTeam").value || "ALL",
-          activity: $("lcFilterActivity").value || "ALL",
-          date: $("lcFilterDate").value || "",
-          search: $("lcSearch").value || "",
-          includeDeleted: $("lcShowDeleted").checked
-        });
-        updateBulkDeleteUI(visible);
+        updateBulkDeleteUI(filterLaunches(getLcFilterParams()));
       };
     }
 
@@ -1766,14 +2078,7 @@
       const id = cb.dataset.selectLaunch;
       if (cb.checked) state.selectedLaunchIds.add(id);
       else state.selectedLaunchIds.delete(id);
-      const visible = filterLaunches({
-        team: $("lcFilterTeam").value || "ALL",
-        activity: $("lcFilterActivity").value || "ALL",
-        date: $("lcFilterDate").value || "",
-        search: $("lcSearch").value || "",
-        includeDeleted: $("lcShowDeleted").checked
-      });
-      updateBulkDeleteUI(visible);
+      updateBulkDeleteUI(filterLaunches(getLcFilterParams()));
     });
 
     if ($("btnDeleteSelectedLaunches")) {
@@ -1785,16 +2090,27 @@
         btn.disabled = true;
         let okCount = 0;
         let lastErr = "";
-        for (const id of ids) {
-          try {
-            await apiCall("deleteLaunch", { id });
-            state.selectedLaunchIds.delete(id);
-            okCount++;
-          } catch (err) {
-            lastErr = err.message || String(err);
+        try {
+          const batchRes = await apiCall("deleteLaunches", { ids });
+          okCount = Number(batchRes.deletedCount || ids.length);
+          state.selectedLaunchIds.clear();
+        } catch (batchErr) {
+          if (/não reconhecida|not recognized/i.test(String(batchErr && batchErr.message))) {
+            for (const id of ids) {
+              try {
+                await apiCall("deleteLaunch", { id });
+                state.selectedLaunchIds.delete(id);
+                okCount++;
+              } catch (err) {
+                lastErr = err.message || String(err);
+              }
+            }
+          } else {
+            lastErr = batchErr.message || String(batchErr);
           }
+        } finally {
+          btn.disabled = false;
         }
-        btn.disabled = false;
         if (okCount > 0) {
           toast(`${okCount} lançamento(s) excluído(s) e estornado(s) da planilha.`);
           await refreshAllData();
@@ -1816,12 +2132,22 @@
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
-        // Equipes mudam por companhia; zera a equipe e limpa rascunho da operação
         populateTeamOptions($("fTeam"), $("fCompany").value);
-        $("fTeam").value = "";
-        clearDraftForCurrentOp();
+        if (!state.editingLaunch) {
+          $("fTeam").value = "";
+          clearDraftForCurrentOp();
+        }
         applyTeamShiftRules();
         renderLaunchFormView();
+      };
+    }
+    if ($("ofCompany")) {
+      $("ofCompany").onchange = () => {
+        const prev = $("ofTeam").value;
+        populateTeamOptions($("ofTeam"), $("ofCompany").value);
+        if (prev && Array.from($("ofTeam").options).some(o => o.value === prev)) {
+          $("ofTeam").value = prev;
+        }
       };
     }
     $("fTeam").onchange = () => {
@@ -2019,7 +2345,7 @@
         try {
           await apiCall("toggleOfficerActive", { id: off.id, active: !off.active });
           toast(`Acesso ${off.active ? "desativado" : "reativado"}.`);
-          await refreshAllData();
+          await refreshAllData({ forceOfficers: true });
         } catch (err) { toast(err.message); }
       }
     };
@@ -2046,7 +2372,7 @@
         await apiCall("saveOfficer", payload);
         $("officerModal").classList.add("hidden");
         toast(id ? "Cadastro atualizado." : "Policial cadastrado!");
-        await refreshAllData();
+        await refreshAllData({ forceOfficers: true });
       } catch (err) { toast(err.message); }
     };
 
@@ -2059,7 +2385,7 @@
         });
         $("resetAdminModal").classList.add("hidden");
         toast("Senha temporária atualizada.");
-        await refreshAllData();
+        await refreshAllData({ forceOfficers: true });
       } catch (err) { toast(err.message); }
     };
 
@@ -2132,8 +2458,11 @@
           await refreshAllData();
         } catch (err) {
           toast(err.message);
-          btn.disabled = false;
-          btn.textContent = label;
+        } finally {
+          if (btn.isConnected) {
+            btn.disabled = false;
+            btn.textContent = label;
+          }
         }
         return;
       }
@@ -2148,6 +2477,37 @@
         return;
       }
     };
+
+    if ($("companiesConfigBody")) {
+      $("companiesConfigBody").onclick = async (e) => {
+        const btn = e.target.closest("[data-save-company]");
+        if (!btn) return;
+        const nome = btn.dataset.saveCompany;
+        const row = btn.closest("tr");
+        const tplInput = row ? row.querySelector("[data-comp-template]") : null;
+        const fldInput = row ? row.querySelector("[data-comp-folder]") : null;
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Salvando...";
+        try {
+          await apiCall("saveCompany", {
+            id: btn.dataset.compId || undefined,
+            nome,
+            templateIdDiario: tplInput ? tplInput.value.trim() : "",
+            pastaId: fldInput ? fldInput.value.trim() : ""
+          });
+          toast(`Configuração da ${nome} salva.`);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          if (btn.isConnected) {
+            btn.disabled = false;
+            btn.textContent = label;
+          }
+        }
+      };
+    }
 
     if ($("btnExportMonthCsv")) {
       $("btnExportMonthCsv").onclick = async () => await downloadMonthCsv($("btnExportMonthCsv"));
@@ -2169,6 +2529,7 @@
     if ($("btnGenerateMonthly")) {
       $("btnGenerateMonthly").onclick = async () => {
         const btn = $("btnGenerateMonthly");
+        const label = btn.textContent;
         btn.disabled = true;
         btn.textContent = "Gerando...";
         try {
@@ -2177,10 +2538,10 @@
           await refreshAllData();
         } catch (err) {
           toast(err.message);
+        } finally {
           btn.disabled = false;
-          btn.textContent = "Gerar planilha mensal";
+          btn.textContent = label;
         }
-        return;
       };
     }
 
@@ -2210,13 +2571,16 @@
 
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
+    applyUnitConfig();
     bindEvents();
+    initPublicoDejem();
     if (!getWebappUrl()) {
       setConnStatus("warn", "Web App não configurado");
     }
     if (loadSession()) {
       try {
         const me = await apiCall("me");
+        if (state.inPublicDejem) return;
         if (me && me.user) {
           saveSession(state.token, me.user);
           await enterApp();
@@ -2224,8 +2588,9 @@
         }
       } catch (e) {
         clearSession();
+        if (state.inPublicDejem) return;
       }
     }
-    showAuthScreen();
+    if (!state.inPublicDejem) showAuthScreen();
   });
 })();
