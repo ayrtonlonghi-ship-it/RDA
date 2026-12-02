@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=396" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 
@@ -44,11 +44,6 @@
           <button type="button" class="text-btn" id="btnShowReset">Esqueci minha senha</button>
           <button type="button" class="text-btn" id="btnShowConfig">Configurar conexão</button>
           <button type="button" class="text-btn" id="btnShowRegister">Cadastrar-se</button>
-        </div>
-
-        <div style="margin-top:16px;padding-top:16px;border-top:1px solid #eee5cd;">
-          <button type="button" id="btnPublicoDejem" class="btn" style="width:100%;background:#111827;color:#fff;">Delegada/Dejem — acesso sem login</button>
-          <p class="auth-subtitle" style="margin-top:8px;">Lançamento do serviço da Delegada/Dejem, direto na planilha da companhia deste site.</p>
         </div>
       </form>
 
@@ -95,10 +90,6 @@
           <input id="regEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize seu e-mail institucional @policiamilitar.sp.gov.br" placeholder="nome@policiamilitar.sp.gov.br" required />
         </div>
         <div class="field-group" style="margin-bottom: 10px;">
-          <label class="field-label" for="regCompany">Companhia</label>
-          <select id="regCompany" class="select" required></select>
-        </div>
-        <div class="field-group" style="margin-bottom: 10px;">
           <label class="field-label" for="regPass">Senha (mínimo 6 caracteres)</label>
           <input id="regPass" class="input" type="password" minlength="6" placeholder="Crie uma senha" required />
         </div>
@@ -111,117 +102,6 @@
           <button type="button" class="text-btn" id="btnBackFromRegister">← Voltar ao login</button>
         </div>
       </form>
-    </div>
-  </section>
-
-  <!-- ACESSO PÚBLICO DELEGADA/DEJEM (sem login) -->
-  <section id="publicoDejemScreen" class="auth-screen hidden">
-    <div class="auth-card" style="max-width:900px;">
-      <div class="auth-brand">
-        <div class="brand-icon brand-icon-dark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
-            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
-            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
-          </svg>
-        </div>
-        <div>
-          <h1>Delegada/Dejem</h1>
-          <p id="pdHeaderSub">ACESSO SEM LOGIN · informe os dados e resultados deste serviço</p>
-        </div>
-      </div>
-
-      <div id="pdAlert" class="auth-alert hidden"></div>
-
-      <button type="button" class="text-btn" id="pdVoltar" style="margin-bottom:6px;">← Voltar ao login</button>
-
-      <div class="form-section-box" style="margin-bottom:14px;">
-        <div class="form-section-head" style="cursor:default;"><span class="form-section-title">ATIVIDADE *</span></div>
-        <div style="padding:14px 16px;">
-          <p class="auth-subtitle" style="margin-bottom:10px;">Selecione a atividade antes de preencher os resultados.</p>
-          <div class="form-grid-2">
-            <label class="btn" style="background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;">
-              <input type="radio" name="pdActivity" value="DEJEM" style="accent-color:#f5c518;" /> <strong>DEJEM</strong>
-            </label>
-            <label class="btn" style="background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;">
-              <input type="radio" name="pdActivity" value="DELEGADA" style="accent-color:#f5c518;" /> <strong>DELEGADA</strong>
-            </label>
-          </div>
-          <p id="pdActivityHint" class="auth-subtitle" style="margin-top:10px;margin-bottom:0;">Escolha uma das opções para continuar.</p>
-        </div>
-      </div>
-
-      <div id="pdFormWrap" class="hidden">
-        <div class="form-section-box" style="margin-bottom:14px;">
-          <div class="form-section-head" style="cursor:default;"><span class="form-section-title">01 · Responsável e dados do serviço</span></div>
-          <div style="padding:14px 16px;">
-            <div class="form-grid-2">
-              <div class="field-group">
-                <label class="field-label" for="pdNome">Nome completo do responsável *</label>
-                <input id="pdNome" class="input" type="text" style="text-transform:uppercase;" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdRe">Identificação funcional *</label>
-                <input id="pdRe" class="input" type="text" placeholder="Ex.: 123456-7" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdEscala">ID da escala</label>
-                <input id="pdEscala" class="input" type="text" />
-                <div class="metric-item-sub">Guardado somente no site.</div>
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdData">Data de início do serviço *</label>
-                <input id="pdData" class="input" type="date" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdTurno">Turno do serviço *</label>
-                <select id="pdTurno" class="select">
-                  <option value="">Selecione o turno</option>
-                  <option value="Matutino">Matutino</option>
-                  <option value="Vespertino">Vespertino</option>
-                  <option value="Noturno">Noturno</option>
-                </select>
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdEquipe">Equipe / pelotão</label>
-                <input id="pdEquipe" class="input" type="text" placeholder="Opcional (ex.: 1º Pelotão)" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdLocal">Local / endereço *</label>
-                <input id="pdLocal" class="input" type="text" placeholder="Informe o endereço da operação" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdBatalhao">Batalhão de área / CPA</label>
-                <input id="pdBatalhao" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdHoraIni">Horário inicial *</label>
-                <input id="pdHoraIni" class="input" type="time" />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="pdHoraFim">Horário final *</label>
-                <input id="pdHoraFim" class="input" type="time" />
-              </div>
-            </div>
-            <div class="auth-alert info" style="margin-top:12px;margin-bottom:0;">
-              <strong>DATA DO INÍCIO:</strong> use sempre o dia em que o serviço começou, mesmo que o preenchimento seja feito após o término.
-            </div>
-          </div>
-        </div>
-
-        <div id="pdSectionsWrap"></div>
-
-        <div class="form-section-box" style="margin-bottom:14px;">
-          <div class="form-section-head" style="cursor:default;"><span class="form-section-title">Observações (opcional)</span></div>
-          <div style="padding:14px 16px;">
-            <textarea id="pdNotes" class="textarea" placeholder="Descreva observações, prefixo ou detalhes relevantes deste serviço..."></textarea>
-          </div>
-        </div>
-
-        <div id="pdBottomAlert" class="auth-alert hidden" style="margin-bottom:12px;"></div>
-        <button id="pdSubmit" class="btn btn-primary" type="button" style="width:100%;">Enviar lançamento</button>
-        <p id="pdStatus" class="auth-subtitle" style="margin-top:8px;margin-bottom:0;"></p>
-      </div>
     </div>
   </section>
 
@@ -245,9 +125,9 @@
         <div class="topbar-brand-text">
           <div class="topbar-title-row">
             <strong>RDA</strong>
-            <span id="topBrandTitle">RELATÓRIO DIÁRIO DE ATIVIDADES | 2ª CIA</span>
+            <span>RELATÓRIO DIÁRIO DE ATIVIDADES | 2ª CIA</span>
           </div>
-          <div class="topbar-sub" id="topBrandSub">TRÂNSITO · 1º BPTRAN</div>
+          <div class="topbar-sub">TRÂNSITO · 1º BPTRAN</div>
         </div>
       </div>
 
@@ -290,8 +170,8 @@
               <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
             </svg>
           </div>
-          <strong id="sidebarTitle">RDA - 2ª CIA</strong>
-          <span id="sidebarSub">TRÂNSITO</span>
+          <strong>RDA - 2ª CIA</strong>
+          <span>TRÂNSITO</span>
         </div>
 
         <nav class="sidebar-nav" id="sidebarNav">
@@ -323,10 +203,9 @@
 
         <div class="sidebar-footer">
           <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
-          <div id="sidebarFooterUnit" style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
+          <div style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
         </div>
       </aside>
-      <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
 
       <!-- CONTEÚDO PRINCIPAL -->
       <main class="main-content">
@@ -453,7 +332,7 @@
         <section id="view-resumo-geral" class="view-panel hidden">
           <div class="page-header">
             <div>
-              <div class="page-eyebrow" id="rgEyebrow">2ª CIA · 1º BPTRAN</div>
+              <div class="page-eyebrow">2ª CIA · 1º BPTRAN</div>
               <h2 class="page-title">Resumo geral das atividades</h2>
               <p class="page-sub" id="rgSubtitle">—</p>
             </div>
@@ -760,7 +639,7 @@
                   <tr>
                     <th>Policial</th>
                     <th>Identificação</th>
-                    <th>Companhia / Equipe</th>
+                    <th>Equipe</th>
                     <th>E-mail</th>
                     <th>Acesso</th>
                     <th>Ações</th>
@@ -791,12 +670,12 @@
               <div class="card-accent-left">
                 <div class="accent-bar"></div>
                 <div>
-                  <h3 id="sheetConfigTitle">Pasta mensal e modelo padrão</h3>
-                  <p>Configure o ID da pasta do Drive para o mês selecionado, o modelo diário padrão e o modelo mensal compilado.</p>
+                  <h3>Pasta mensal e modelo da 2ª Cia</h3>
+                  <p>Configure o ID da pasta do Drive para o mês selecionado e o ID da planilha modelo limpa.</p>
                 </div>
               </div>
             </div>
-            <form id="sheetConfigForm" class="form-grid-4" style="align-items:end;">
+            <form id="sheetConfigForm" class="form-grid-3">
               <div class="field-group">
                 <label class="field-label" for="cfgFolderId">ID da pasta do Google Drive (<span id="cfgMonthCode">—</span>)</label>
                 <input id="cfgFolderId" class="input" type="text" placeholder="Cole o ID da pasta no Drive" />
@@ -809,35 +688,10 @@
                 <label class="field-label" for="cfgMonthlyTemplateId">ID da planilha MODELO MENSAL (compilada)</label>
                 <input id="cfgMonthlyTemplateId" class="input" type="text" placeholder="ID do modelo mensal (Excel/Sheets)" />
               </div>
-              <div class="field-group">
-                <button class="btn btn-primary" type="submit" style="width:100%;">Salvar configuração do mês</button>
+              <div class="field-group" style="justify-content:flex-end;">
+                <button class="btn btn-primary" type="submit">Salvar configuração do mês</button>
               </div>
             </form>
-          </div>
-
-          <div id="adminCompaniesCard" class="card admin-only">
-            <div class="card-accent-title">
-              <div class="card-accent-left">
-                <div class="accent-bar"></div>
-                <div>
-                  <h3>Companhias: modelo diário e pasta no Drive</h3>
-                  <p>Defina o ID da planilha modelo diário e o ID da pasta do Drive específicos de cada companhia (opcional — em branco usa o padrão acima).</p>
-                </div>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Companhia</th>
-                    <th>ID do modelo diário</th>
-                    <th>ID da pasta no Drive</th>
-                    <th>Ação</th>
-                  </tr>
-                </thead>
-                <tbody id="companiesConfigBody"></tbody>
-              </table>
-            </div>
           </div>
 
           <div id="adminSheetConfigCard2" class="card admin-only">
@@ -1033,8 +887,8 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=396"></script>
-  <script src="schema.js?v=396"></script>
-  <script src="app.js?v=396"></script>
+  <script src="config.js?v=392"></script>
+  <script src="schema.js?v=392"></script>
+  <script src="app.js?v=392"></script>
 </body>
 </html>
