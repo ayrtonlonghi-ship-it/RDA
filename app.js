@@ -1504,6 +1504,150 @@
     }
   }
 
+  // ===== ACESSO PÚBLICO DELEGADA/DEJEM (sem login) =====
+  // Os dados vão DIRETO para a planilha da companhia deste site (CFG.COMPANHIA).
+  let pdValues = {};
+
+  function pdGetActivity() {
+    const el = document.querySelector('input[name="pdActivity"]:checked');
+    return el ? el.value : "";
+  }
+
+  function pdShowAlert(msg, type) {
+    const el = $("pdAlert");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    el.style.background = type === "success" ? "#ecfdf5" : "#fef2f2";
+    el.style.borderLeft = "3px solid " + (type === "success" ? "#10b981" : "#ef4444");
+  }
+
+  function pdRenderSections() {
+    const activity = pdGetActivity();
+    const wrap = $("pdSectionsWrap");
+    $("pdFormWrap").classList.toggle("hidden", !activity);
+    $("pdActivityHint").textContent = activity
+      ? `Atividade selecionada: ${activity}. Preencha os dados e os resultados — indicadores são opcionais (vazio = zero).`
+      : "Escolha uma das opções para continuar.";
+    if (!activity) { wrap.innerHTML = ""; return; }
+    const cfg = SCHEMA.ATIVIDADES[activity] || SCHEMA.ATIVIDADES["RDA"];
+    wrap.innerHTML = cfg.sections.map((sec, idx) => `
+      <div class="form-section-box" style="margin-bottom:14px;">
+        <div class="form-section-head" style="cursor:default;"><span class="form-section-title">${String(idx + 2).padStart(2, "0")} · ${esc(sec.title)}</span></div>
+        <div class="form-section-grid">
+          ${sec.fields.map(f => `
+            <div class="metric-item">
+              <div><div class="metric-item-label">${esc(f.label)}</div></div>
+              <input class="input metric-num-input" data-pd-metric="${esc(f.id)}" type="number" min="0" step="${f.step || "1"}" placeholder="0" />
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `).join("");
+    wrap.querySelectorAll("[data-pd-metric]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const v = inp.value;
+        if (v === "") delete pdValues[inp.dataset.pdMetric];
+        else pdValues[inp.dataset.pdMetric] = v;
+      });
+    });
+  }
+
+  function pdResetForm() {
+    pdValues = {};
+    ["pdNome", "pdRe", "pdEscala", "pdLocal", "pdBatalhao", "pdHoraIni", "pdHoraFim"].forEach(id => { if ($(id)) $(id).value = ""; });
+    if ($("pdTurno")) $("pdTurno").value = "";
+    if ($("pdData")) $("pdData").value = new Date().toISOString().slice(0, 10);
+    document.querySelectorAll('input[name="pdActivity"]').forEach(r => { r.checked = false; });
+    pdRenderSections();
+    $("pdStatus").textContent = "";
+    $("pdAlert").classList.add("hidden");
+  }
+
+  async function pdEnviar() {
+    const btn = $("pdSubmit");
+    const activity = pdGetActivity();
+    if (!activity) { pdShowAlert("Escolha a atividade: DEJEM ou DELEGADA."); return; }
+    const nome = $("pdNome").value.trim();
+    const re = $("pdRe").value.trim();
+    const date = $("pdData").value;
+    const turno = $("pdTurno").value;
+    const local = $("pdLocal").value.trim();
+    const horaIni = $("pdHoraIni").value;
+    const horaFim = $("pdHoraFim").value;
+    if (!nome || !re || !date || !turno || !local || !horaIni || !horaFim) {
+      pdShowAlert("Preencha os campos obrigatórios (*): responsável, RE, data, turno, local e horários.");
+      return;
+    }
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Enviando...";
+    $("pdStatus").textContent = "";
+    try {
+      const res = await fetch(getWebappUrl() || CFG.WEBAPP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "delegadaSubmit",
+          company: CFG.COMPANHIA || "2ª Cia",
+          activity: activity,
+          turno: turno,
+          responsavelNome: nome,
+          responsavelRe: re,
+          registro: {
+            date: date,
+            team: $("pdEquipe").value.trim(),
+            shift: turno,
+            operation: activity,
+            startTime: horaIni,
+            endTime: horaFim,
+            location: local,
+            area: $("pdBatalhao").value.trim(),
+            values: (() => {
+              const vals = {};
+              Object.keys(pdValues).forEach(k => {
+                const n = Number(pdValues[k]);
+                if (Number.isFinite(n) && n >= 0) vals[k] = n;
+              });
+              return vals;
+            })()
+          }
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Falha no envio. Verifique a conexão e tente novamente.");
+      let msg = `Lançamento registrado com sucesso na ${data.company || CFG.COMPANHIA || "companhia"}!`;
+      if (data.planilha && data.planilha.url) {
+        msg += " A planilha do dia da companhia foi atualizada.";
+      } else if (data.aviso) {
+        msg += " " + data.aviso;
+      }
+      pdShowAlert(msg, "success");
+      $("pdStatus").textContent = "Guarde o comprovante: lançamento feito às " + new Date().toLocaleTimeString("pt-BR") + ".";
+      pdResetForm();
+    } catch (err) {
+      pdShowAlert(err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+
+  function initPublicoDejem() {
+    if (!$("btnPublicoDejem")) return;
+    $("btnPublicoDejem").onclick = () => {
+      $("authScreen").classList.add("hidden");
+      $("publicoDejemScreen").classList.remove("hidden");
+      $("pdAlert").classList.add("hidden");
+      if (!$("pdData").value) $("pdData").value = new Date().toISOString().slice(0, 10);
+    };
+    $("pdVoltar").onclick = () => {
+      $("publicoDejemScreen").classList.add("hidden");
+      $("authScreen").classList.remove("hidden");
+    };
+    document.querySelectorAll('input[name="pdActivity"]').forEach(r => {
+      r.addEventListener("change", pdRenderSections);
+    });
+    $("pdSubmit").onclick = pdEnviar;
+  }
+
   // ===== EVENTOS =====
   function bindEvents() {
     // Login & Auth
@@ -2200,6 +2344,7 @@
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
     bindEvents();
+    initPublicoDejem();
     if (!getWebappUrl()) {
       setConnStatus("warn", "Web App não configurado");
     }
