@@ -182,7 +182,7 @@
     if (!data || !data.ok) {
       if (data && data.code === "unauthorized" && !opts.skipAuth) {
         clearSession();
-        showAuthScreen("Sua sessão expirou. Faça login novamente.", "info");
+        showAuthScreen("Sua sessão expirou. Faça login novamente.", "info", { keepPublic: true });
       }
       throw new Error((data && (data.erro || data.error || data.message)) || "Erro ao processar solicitação.");
     }
@@ -250,9 +250,21 @@
     showAuthAlert("");
   }
 
-  function showAuthScreen(message, type = "info") {
-    $("appShell").classList.add("hidden");
-    $("authScreen").classList.remove("hidden");
+  // Controle CENTRAL de telas: só uma fica visível por vez (login, acesso público ou app).
+  // Antes cada função mexia só nas telas que conhecia e o formulário público Delegada/Dejem
+  // ficava junto do app quando a sessão era validada depois do clique no botão.
+  let currentScreen = "auth";
+  function showScreen(name) {
+    currentScreen = name;
+    $("authScreen").classList.toggle("hidden", name !== "auth");
+    $("publicoDejemScreen").classList.toggle("hidden", name !== "public");
+    $("appShell").classList.toggle("hidden", name !== "app");
+  }
+
+  function showAuthScreen(message, type = "info", opts = {}) {
+    // Sessão expirada em segundo plano não deve tirar o policial do formulário público
+    if (opts.keepPublic && currentScreen === "public") return;
+    showScreen("auth");
     switchAuthMode("loginForm");
     if (message) showAuthAlert(message, type);
   }
@@ -260,8 +272,7 @@
   const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
 
   async function enterApp() {
-    $("authScreen").classList.add("hidden");
-    $("appShell").classList.remove("hidden");
+    showScreen("app");
     renderUserHeader();
     applyRoleVisibility();
     try { populateFilterSelects(); } catch (err) {
@@ -1554,9 +1565,9 @@
 
   function pdResetForm() {
     pdValues = {};
-    ["pdNome", "pdRe", "pdEscala", "pdLocal", "pdBatalhao", "pdHoraIni", "pdHoraFim"].forEach(id => { if ($(id)) $(id).value = ""; });
+    ["pdNome", "pdRe", "pdEscala", "pdEquipe", "pdLocal", "pdBatalhao", "pdHoraIni", "pdHoraFim"].forEach(id => { if ($(id)) $(id).value = ""; });
     if ($("pdTurno")) $("pdTurno").value = "";
-    if ($("pdData")) $("pdData").value = new Date().toISOString().slice(0, 10);
+    if ($("pdData")) $("pdData").value = todayIso();
     document.querySelectorAll('input[name="pdActivity"]').forEach(r => { r.checked = false; });
     pdRenderSections();
     $("pdStatus").textContent = "";
@@ -1581,10 +1592,13 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = "Enviando...";
     $("pdStatus").textContent = "";
+    const pdController = new AbortController();
+    const pdTimeout = setTimeout(() => pdController.abort(), 100000);
     try {
       const res = await fetch(getWebappUrl() || CFG.WEBAPP_URL, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
+        signal: pdController.signal,
         body: JSON.stringify({
           action: "delegadaSubmit",
           company: CFG.COMPANHIA || "2ª Cia",
@@ -1612,8 +1626,17 @@
           }
         })
       });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Falha no envio. Verifique a conexão e tente novamente.");
+      let data;
+      try { data = await res.json(); } catch (eJson) {
+        throw new Error("Resposta inválida do servidor Apps Script. Confirme se a implantação está publicada como 'Qualquer pessoa'.");
+      }
+      if (!data.ok) {
+        // Implantação antiga não conhece a ação pública e responde "sessão inválida"
+        if (data.code === "unauthorized") {
+          throw new Error("O servidor (Apps Script) ainda não está com a versão que aceita o acesso público. Peça ao administrador para publicar a Nova versão da implantação.");
+        }
+        throw new Error(data.erro || data.error || "Falha no envio. Verifique a conexão e tente novamente.");
+      }
       let msg = `Lançamento registrado com sucesso na ${data.company || CFG.COMPANHIA || "companhia"}!`;
       if (data.planilha && data.planilha.url) {
         msg += " A planilha do dia da companhia foi atualizada.";
@@ -1624,8 +1647,11 @@
       $("pdStatus").textContent = "Guarde o comprovante: lançamento feito às " + new Date().toLocaleTimeString("pt-BR") + ".";
       pdResetForm();
     } catch (err) {
-      pdShowAlert(err.message);
+      pdShowAlert(err && err.name === "AbortError"
+        ? "O servidor não respondeu a tempo. Confira se o lançamento já aparece na planilha antes de enviar de novo."
+        : (err && err.message) || "Falha no envio. Verifique a conexão e tente novamente.");
     } finally {
+      clearTimeout(pdTimeout);
       btn.disabled = false; btn.textContent = label;
     }
   }
@@ -1633,14 +1659,14 @@
   function initPublicoDejem() {
     if (!$("btnPublicoDejem")) return;
     $("btnPublicoDejem").onclick = () => {
-      $("authScreen").classList.add("hidden");
-      $("publicoDejemScreen").classList.remove("hidden");
+      showScreen("public");
       $("pdAlert").classList.add("hidden");
-      if (!$("pdData").value) $("pdData").value = new Date().toISOString().slice(0, 10);
+      if (!$("pdData").value) $("pdData").value = todayIso();
     };
     $("pdVoltar").onclick = () => {
-      $("publicoDejemScreen").classList.add("hidden");
-      $("authScreen").classList.remove("hidden");
+      // Se a sessão foi restaurada enquanto o formulário público estava aberto, volta ao app
+      if (state.token && state.user) enterApp();
+      else showScreen("auth");
     };
     document.querySelectorAll('input[name="pdActivity"]').forEach(r => {
       r.addEventListener("change", pdRenderSections);
@@ -2353,6 +2379,8 @@
         const me = await apiCall("me");
         if (me && me.user) {
           saveSession(state.token, me.user);
+          // Se o policial abriu o acesso público enquanto a sessão era validada, não troca de tela
+          if (currentScreen === "public") return;
           await enterApp();
           return;
         }
@@ -2360,6 +2388,6 @@
         clearSession();
       }
     }
-    showAuthScreen();
+    if (currentScreen !== "public") showAuthScreen();
   });
 })();
