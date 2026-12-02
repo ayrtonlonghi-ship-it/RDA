@@ -1,233 +1,1467 @@
-// Schema oficial da 2ª Cia / 1º BPTran sincronizado com a planilha diária
-// ATENÇÃO: DEJEM_DELEGADA_RDA_ALLOWED deve espelhar INDICADORES_SERVICO_RDA
-// + INDICADORES_COLUNA_RDA_DEJEM_DELEGADA do Codigo.gs. Se um lado mudar, o outro TAMBÉM.
-// Verificado sincronizado na versão 3.6 do Codigo.gs (r53/AIIPPP incluído no backend).
-// OBRIGATORIEDADE: NENHUM indicador numérico é obrigatório no RDA (decisão da unidade).
-// Campo vazio é tratado como zero — preencha apenas o que tiver resultado.
-window.RDA_SCHEMA = (() => {
-  // Equipes/pelotões: MESMA lista para TODAS as companhias.
-  // DEJEM e DELEGADA saíram desta lista: esses serviços são lançados pelo
-  // acesso público "Delegada/Dejem — acesso sem login" na tela de login.
-  const EQUIPES = [
-    "ADM", "Sv Dia",
-    "1º Pelotão", "1º Intermediário", "2º Pelotão", "2º Intermediário",
-    "3º Pelotão", "4º Pelotão",
-    "5x2 Matutino", "5x2 Vespertino"
-  ];
+:root {
+  --bg-dark: #14161a;
+  --bg-sidebar: #181b20;
+  --bg-card-dark: #20242c;
+  --border-dark: #2d323d;
+  --bg-canvas: #f3f4f6;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text: #111827;
+  --text-muted: #6b7280;
+  --text-light: #f9fafb;
+  --text-dark-muted: #9ca3af;
+  --accent: #facc15;
+  --accent-hover: #eab308;
+  --accent-deep: #b45309;
+  --accent-soft: #fef9c3;
+  --accent-border: #fde047;
+  --green: #16a34a;
+  --green-soft: #dcfce7;
+  --green-text: #166534;
+  --red: #dc2626;
+  --red-soft: #fee2e2;
+  --red-text: #991b1b;
+  --blue: #2563eb;
+  --blue-soft: #dbeafe;
+  --blue-text: #1e40af;
+  --wa: #25d366;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.18);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --topbar-h: 64px;
+  --sidebar-w: 236px;
+}
 
-  // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
-  const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 
-  // Todas as companhias usam a MESMA lista de pelotões (v3.9.5).
-  const EQUIPES_POR_COMPANHIA = {
-    "1ª Cia": EQUIPES,
-    "2ª Cia": EQUIPES,
-    "3ª Cia": EQUIPES,
-    "4ª Cia": EQUIPES,
-    "PTT": EQUIPES
-  };
-  function equipesDaCompanhia(companhia) {
-    return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+.hidden {
+  display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* ===== AUTH SCREEN ===== */
+.auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at top right, #232730 0%, #14161a 55%, #0d0f12 100%);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  padding: 32px 28px;
+  box-shadow: var(--shadow-lg);
+  border-top: 4px solid var(--accent);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.brand-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-icon-dark {
+  background: var(--bg-dark);
+  border-color: var(--bg-dark);
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.auth-brand p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-deep);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.auth-subtitle {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.auth-footer-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.text-btn {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  color: var(--accent-deep);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  text-decoration: underline;
+}
+
+.text-btn:focus-visible,
+.link-action:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.auth-alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  margin-bottom: 14px;
+  line-height: 1.4;
+}
+
+.auth-alert.error {
+  background: var(--red-soft);
+  color: var(--red-text);
+  border: 1px solid #fecaca;
+}
+
+.auth-alert.success {
+  background: var(--green-soft);
+  color: var(--green-text);
+  border: 1px solid #bbf7d0;
+}
+
+.auth-alert.info {
+  background: var(--accent-soft);
+  color: #78350f;
+  border: 1px solid var(--accent-border);
+}
+
+/* ===== APP SHELL ===== */
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--topbar-h);
+  background: var(--bg-dark);
+  color: var(--text-light);
+  border-bottom: 1px solid var(--border-dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  gap: 16px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mobile-menu-btn {
+  display: none;
+  background: var(--bg-card-dark);
+  border: 1px solid var(--border-dark);
+  color: var(--text-light);
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.topbar-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.topbar-title-row strong {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.topbar-title-row span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dark-muted);
+  letter-spacing: 0.04em;
+}
+
+.topbar-sub {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: 0.08em;
+}
+
+.topbar-center {
+  display: flex;
+  align-items: center;
+}
+
+.month-picker-box {
+  background: var(--bg-card-dark);
+  border: 1px solid var(--border-dark);
+  border-radius: 10px;
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 196px;
+}
+
+.month-picker-label {
+  font-size: 10px;
+  color: var(--text-dark-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 2px;
+}
+
+.month-picker-input {
+  background: transparent;
+  border: none;
+  color: var(--text-light);
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+  padding: 0;
+  color-scheme: dark;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.user-pill {
+  background: transparent;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 10px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.user-pill:hover {
+  background: var(--bg-card-dark);
+  border-color: var(--border-dark);
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #2f3542;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.user-meta strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-light);
+  line-height: 1.2;
+}
+
+.user-meta span {
+  font-size: 11px;
+  color: var(--text-dark-muted);
+}
+
+.icon-logout-btn {
+  background: transparent;
+  border: 1px solid var(--border-dark);
+  color: var(--text-dark-muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.icon-logout-btn:hover {
+  color: var(--text-light);
+  background: var(--bg-card-dark);
+  border-color: #4b5563;
+}
+
+/* ===== BODY + SIDEBAR ===== */
+.shell-body {
+  display: flex;
+  flex: 1;
+  min-height: calc(100vh - var(--topbar-h));
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: var(--topbar-h) 0 0 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 45;
+}
+
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--bg-sidebar);
+  color: var(--text-light);
+  border-right: 1px solid var(--border-dark);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.sidebar-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 8px 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 18px;
+}
+
+.sidebar-brand .brand-icon {
+  margin-bottom: 10px;
+}
+
+.sidebar-brand strong {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.sidebar-brand span {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: 0.12em;
+  margin-top: 3px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.nav-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #d1d5db;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.nav-item.active {
+  background: var(--accent);
+  color: #111827;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(250, 204, 21, 0.25);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  color: var(--text-dark-muted);
+  line-height: 1.5;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--green);
+}
+
+.status-dot.warn {
+  background: var(--accent);
+}
+
+.status-dot.err {
+  background: var(--red);
+}
+
+.main-content {
+  flex: 1;
+  padding: 26px 32px 48px;
+  max-width: 1320px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ===== PAGE HEADERS ===== */
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.page-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.page-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.page-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ===== BUTTONS ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #111827;
+  border-color: var(--accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-surface);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.btn-dark {
+  background: var(--bg-dark);
+  color: var(--text-light);
+}
+
+.btn-dark:hover:not(:disabled) {
+  background: #232730;
+}
+
+.btn-wa {
+  background: var(--wa);
+  color: #ffffff;
+}
+
+.btn-wa:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.btn-danger {
+  background: var(--red-soft);
+  color: var(--red-text);
+  border-color: #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fecaca;
+}
+
+.btn-sm {
+  padding: 7px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.link-action {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--accent-deep);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.link-action:hover {
+  text-decoration: underline;
+}
+
+.link-action.danger {
+  color: var(--red-text);
+}
+
+/* ===== CARDS & FILTERS ===== */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  margin-bottom: 18px;
+}
+
+.filter-bar {
+  background: #eef0f4;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 18px;
+}
+
+.filter-bar.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #374151;
+}
+
+.req-star {
+  color: var(--red);
+  margin-left: 2px;
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--accent-hover);
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28);
+}
+
+.input[readonly],
+.select:disabled {
+  background: #f1f5f9;
+  color: #475569;
+  cursor: default;
+}
+
+.textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+.search-box {
+  position: relative;
+  margin-bottom: 14px;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-box .input {
+  padding-left: 38px;
+}
+
+/* ===== KPI CARDS ===== */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.kpi-head span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #4b5563;
+}
+
+.kpi-value {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.kpi-foot {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* ===== DASHBOARD CHART & PARTICIPATION ===== */
+.dash-split {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.card-accent-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.card-accent-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.accent-bar {
+  width: 3px;
+  height: 20px;
+  border-radius: 99px;
+  background: var(--accent-hover);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.card-accent-left h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.card-accent-left p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: #374151;
+}
+
+.pill-badge.green {
+  background: var(--green-soft);
+  border-color: #bbf7d0;
+  color: var(--green-text);
+}
+
+.pill-badge.amber {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #92400e;
+}
+
+.pill-badge.red {
+  background: var(--red-soft);
+  border-color: #fecaca;
+  color: var(--red-text);
+}
+
+.chart-wrap {
+  position: relative;
+  height: 210px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 20px 8px 26px 36px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chart-yaxis {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 24px;
+  width: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 4px;
+}
+
+.chart-bar-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  position: relative;
+  min-width: 6px;
+}
+
+.chart-bar {
+  width: 100%;
+  max-width: 20px;
+  background: var(--accent-hover);
+  border-radius: 4px 4px 0 0;
+  min-height: 2px;
+  transition: height 0.25s ease, background 0.15s;
+}
+
+.chart-bar.zero {
+  background: #e5e7eb;
+  height: 2px !important;
+}
+
+.chart-bar-col:hover .chart-bar:not(.zero) {
+  background: var(--accent-hover);
+}
+
+.chart-xlabel {
+  position: absolute;
+  bottom: -22px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.chart-tooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-dark);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.chart-bar-col:hover .chart-tooltip {
+  display: block;
+}
+
+.stat-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.stat-row:last-of-type {
+  border-bottom: none;
+}
+
+.stat-row span {
+  color: #4b5563;
+}
+
+.stat-row strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.stat-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+/* ===== TABLES ===== */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.data-table th {
+  text-align: left;
+  background: var(--bg-subtle);
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.data-table tbody tr:hover {
+  background: #fafafa;
+}
+
+.cell-main {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cell-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.act-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+/* ===== RESUMO GERAL ACTIVITY CARDS ===== */
+.activity-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.activity-acc-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent-hover);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.activity-acc-head {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.activity-acc-head:hover {
+  background: #fafafa;
+}
+
+.activity-acc-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.activity-acc-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.activity-acc-body {
+  padding: 0 20px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.ind-section-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  margin: 16px 0 8px;
+}
+
+.ind-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  gap: 16px;
+}
+
+.ind-row:last-child {
+  border-bottom: none;
+}
+
+.ind-row span {
+  color: #374151;
+}
+
+.ind-row strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== NOVO LANCAMENTO ===== */
+.identity-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.identity-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.identity-shield {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: rgba(234, 179, 8, 0.22);
+  color: var(--accent-deep);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.identity-banner strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+.identity-banner span {
+  font-size: 12px;
+  color: #78350f;
+}
+
+.step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.step-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.step-title-wrap h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.form-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.form-section-box {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-top: 14px;
+  overflow: hidden;
+}
+
+.form-section-head {
+  width: 100%;
+  background: var(--bg-subtle);
+  border: none;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.form-section-grid {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.metric-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+}
+
+.metric-item.locked {
+  background: #f8fafc;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.metric-item-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.metric-item-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.metric-num-input {
+  width: 96px;
+  text-align: right;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.bo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+  padding: 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  margin-bottom: 10px;
+  background: var(--bg-subtle);
+}
+
+.submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* ===== MODALS ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-card.wide {
+  max-width: 780px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.modal-head h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.modal-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.modal-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.modal-close:hover {
+  color: var(--text);
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+
+/* ===== TOAST ===== */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 120;
+  background: var(--bg-dark);
+  color: #ffffff;
+  border: 1px solid var(--border-dark);
+  border-left: 4px solid var(--accent);
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  max-width: 380px;
+}
+
+/* ===== CHECKBOX / MISC ===== */
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #374151;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.pre-whatsapp {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* ===== RESPONSIVE ===== */
+@media (max-width: 1080px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .dash-split {
+    grid-template-columns: 1fr;
+  }
+  .form-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .form-section-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
-  const TURNOS = ["Matutino", "Vespertino", "Noturno"];
+@media (max-width: 820px) {
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+  .topbar-title-row span {
+    display: none;
+  }
+  .sidebar {
+    position: fixed;
+    top: var(--topbar-h);
+    left: 0;
+    bottom: 0;
+    z-index: 50;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .main-content {
+    padding: 18px 14px 40px;
+  }
+  .filter-bar,
+  .filter-bar.two-col {
+    grid-template-columns: 1fr;
+  }
+  .bo-row {
+    grid-template-columns: 1fr;
+  }
+}
 
-  const ATIVIDADE_CORES = {
-    "RDA": "#111827",
-    "DEJEM": "#9ca3af",
-    "FIM DA LINHA": "#d97706",
-    "MECS": "#9333ea",
-    "ODS": "#2563eb",
-    "CAVALO DE AÇO": "#a3b859",
-    "CAMINHÃO": "#16a34a",
-    "PRÓ-CARGA (VUC)": "#b94a48",
-    "PP - PRODUTOS PERIGOSOS": "#f59e0b",
-    "Event. Esportivos-Futebol, etc": "#0891b2",
-    "Show": "#dc2626",
-    "Manifestações": "#eab308",
-    "OS - Ordens de Serviço": "#d98982",
-    "DELEGADA": "#7c2d12",
-    "OPERAÇÃO DIVERSA": "#1e3a8a"
-  };
+@media (max-width: 560px) {
+  .kpi-grid,
+  .form-grid-4,
+  .form-grid-3,
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .month-picker-box {
+    min-width: 146px;
+    padding: 4px 8px;
+  }
+  .user-meta {
+    display: none;
+  }
+}
 
-  const TOTAIS = {
-    r25: ["r21", "r22", "r23", "r24"],
-    r36: ["r30", "r31", "r32", "r33", "r34", "r35"],
-    r46: ["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45"],
-    r55: ["r51", "r52", "r53", "r54"],
-    r87: ["r82", "r84", "r86"]
-  };
-
-  const DEJEM_DELEGADA_RDA_ALLOWED = new Set([
-    "r9", "r15", "r16",
-    "r30", "r31", "r32", "r33", "r34", "r35",
-    "r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45",
-    "r48", "r49", "r51", "r52", "r53", "r54",
-    "r61", "r62", "r63", "r64", "r65",
-    "r89", "r90", "r91",
-    "r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104",
-    "r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"
-  ]);
-
-  const M = {
-    op_quantidade: { id: "op_quantidade", label: "Quantidade de Operação", type: "number" },
-    op_presos_alcoolemia: { id: "op_presos_alcoolemia", label: "Quantidade de pessoas presas em flagrante (Alcoolemia)", type: "number" },
-    r7: { id: "r7", label: "Bloqueio", sheetLabel: "Total de Bloqueios", type: "number", lockedInRda: true },
-    r8: { id: "r8", label: "Quantidade de ocorrências atendidas", type: "number" },
-    r9: { id: "r9", label: "Quantidade de pontos de estacionamentos (Visibilidade)", type: "number" },
-    r10: { id: "r10", label: "APOIO AO CPC", type: "number" },
-    r11: { id: "r11", label: "APOIO AO CPM", type: "number" },
-    r12: { id: "r12", label: "APOIO AO CPI", type: "number" },
-    r13: { id: "r13", label: "APOIO AO CPRv", type: "number" },
-    r15: { id: "r15", label: "Efetivo Empregado (incluindo todos eventos da Cia.)", type: "number" },
-    r16: { id: "r16", label: "Viaturas (04 Rodas) Empregadas (inclusive Guinchos e BCM)", type: "number" },
-    r17: { id: "r17", label: "Viaturas (02 Rodas) Empregadas", type: "number" },
-    r19: { id: "r19", label: "Atendimentos sociais (Parto, mau súbito, condução P.S)", type: "number" },
-    r20: { id: "r20", label: "Total de Sinistro Sem Vítima (L09)", type: "number" },
-    r21: { id: "r21", label: "Total de Sinistro Com Atropelamento (L07)", type: "number" },
-    r22: { id: "r22", label: "Total de Sinistro Com Vítima (L08)", type: "number" },
-    r23: { id: "r23", label: "Total de Sinistro Envolvendo Motocicleta (L12) (não incluir atropelamento)", type: "number" },
-    r24: { id: "r24", label: "Total de Sinistro de Queda de Pessoa (M15)", type: "number" },
-    r25: { id: "r25", label: "Total de Sinistros de trânsito com vítima (exceto fatal)", type: "number", autoTotal: true },
-    r26: { id: "r26", label: "Quantidade de Vítimas (exceto fatal)", type: "number" },
-    r27: { id: "r27", label: "Total de Sinistro de trânsito com vítima Fatal", type: "number" },
-    r28: { id: "r28", label: "Quantidade de Vítima Fatal", type: "number" },
-    r30: { id: "r30", label: "Motocicleta Removida", type: "number" },
-    r31: { id: "r31", label: "Automóvel Removido (Caminhonete, caminhoneta e utilitários)", type: "number" },
-    r32: { id: "r32", label: "Caminhão Removido", type: "number" },
-    r33: { id: "r33", label: "Ônibus Removido", type: "number" },
-    r34: { id: "r34", label: "Ciclomotor Removido", type: "number" },
-    r35: { id: "r35", label: "Outros Veículos Removidos", type: "number" },
-    r36: { id: "r36", label: "Total de Veículos removidos", type: "number", autoTotal: true },
-    r38: { id: "r38", label: "Motocicleta fiscalizada", type: "number" },
-    r39: { id: "r39", label: "Automóvel fiscalizado (Caminhonete, caminhoneta e utilitários)", type: "number" },
-    r40: { id: "r40", label: "Caminhão fiscalizado", type: "number" },
-    r41: { id: "r41", label: "Ônibus fiscalizado", type: "number" },
-    r42: { id: "r42", label: "Ciclomotor fiscalizado", type: "number" },
-    r43: { id: "r43", label: "Autopropelido fiscalizado", type: "number" },
-    r44: { id: "r44", label: "Bicicleta Elétrica fiscalizada", type: "number" },
-    r45: { id: "r45", label: "Outros veículos fiscalizados", type: "number" },
-    r46: { id: "r46", label: "Total de veículos fiscalizados", type: "number", autoTotal: true },
-    r48: { id: "r48", label: "Condutores Fiscalizados", type: "number" },
-    r49: { id: "r49", label: "Condutores Autuados", type: "number" },
-    r51: { id: "r51", label: "Auto de Infração Confeccionado DETRAN (ESTADO)", type: "number" },
-    r52: { id: "r52", label: "Auto de Infração DSV Confeccionados (MUNICÍPIO)", type: "number" },
-    r53: { id: "r53", label: "Auto de Infração e Imposição de Penalidade - Produtos Perigosos (AIIPPP)", type: "number" },
-    r54: { id: "r54", label: "Outras Autuações", type: "number" },
-    r55: { id: "r55", label: "Total de Autos de Infração confeccionados", type: "number", autoTotal: true },
-    r57: { id: "r57", label: "Teste de qualidade do ARLA 32 (análise da ureia)", type: "number" },
-    r58: { id: "r58", label: "Adulteração do ARLA 32 - infração de trânsito", type: "number" },
-    r59: { id: "r59", label: "Modificação do sistema do ARLA 32 (chip, fusível, etc)", type: "number" },
-    r61: { id: "r61", label: "Quantidade de Pessoas Abordadas", type: "number" },
-    r62: { id: "r62", label: "Quantidade de condutores submetidos ao teste do etilômetro", type: "number" },
-    r63: { id: "r63", label: "Quantidade de condutores que se recusaram ao teste do etilômetro (art.165-A do CTB)", type: "number" },
-    r64: { id: "r64", label: "Quantidade de condutores dirigindo sob a influência de álcool ou outra substância psicoativa (art. 165 do CTB)", type: "number" },
-    r65: { id: "r65", label: "Quantidade de condutores embriagados autuados em flagrante (art. 306 do CTB)", type: "number" },
-    r66: { id: "r66", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito sem vítima", type: "number" },
-    r67: { id: "r67", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito com vítimas (exceto fatais)", type: "number" },
-    r68: { id: "r68", label: "Quantidade de condutores alcoolizados envolvidos em Sinistro de trânsito com vítimas fatais", type: "number" },
-    r70: { id: "r70", label: "Quantidade de ODS-E", type: "number" },
-    r71: { id: "r71", label: "Quantidade de Pessoas conscientizadas na ODS-E", type: "number" },
-    r72: { id: "r72", label: "Quantidade de Palestras à Idosos", type: "number" },
-    r73: { id: "r73", label: "Quantidade de Idosos conscientizados", type: "number" },
-    r74: { id: "r74", label: "Quantidade de Palestras à Motoristas de ônibus", type: "number" },
-    r75: { id: "r75", label: "Quantidade de Motoristas de ônibus conscientizados", type: "number" },
-    r76: { id: "r76", label: "Quantidade de campanhas com motociclistas", type: "number" },
-    r77: { id: "r77", label: "Quantidade de motociclistas conscientizados", type: "number" },
-    r78: { id: "r78", label: "Quantidade de Operação Travessia Segura (escolar)", type: "number" },
-    r79: { id: "r79", label: "Quantidade de Operação de Conscientização de Pedestres", type: "number" },
-    r81: { id: "r81", label: "Quantidade Show/ similares", type: "number" },
-    r82: { id: "r82", label: "Total de Público (Show/similares)", type: "number" },
-    r83: { id: "r83", label: "Quantidade Futebol", type: "number" },
-    r84: { id: "r84", label: "Total de Público Futebol", type: "number" },
-    r85: { id: "r85", label: "Quantidade de Manifestações", type: "number" },
-    r86: { id: "r86", label: "Total de Manifestantes", type: "number" },
-    r87: { id: "r87", label: "Total de Público (Show/Futebol e similares)", type: "number", autoTotal: true },
-    r89: { id: "r89", label: "Nº de pessoas presas em flagrante (somente à disposição da justiça / incl. Alcoolemia)", type: "number" },
-    r90: { id: "r90", label: "Nº de menor sindicado", type: "number" },
-    r91: { id: "r91", label: "Nº de procurados da justiça recapturados", type: "number" },
-    r93: { id: "r93", label: "Furto", type: "number" },
-    r94: { id: "r94", label: "Roubo", type: "number" },
-    r95: { id: "r95", label: "Receptação", type: "number" },
-    r96: { id: "r96", label: "Porte de Drogas", type: "number" },
-    r97: { id: "r97", label: "Tráfico de Entorpecentes", type: "number" },
-    r98: { id: "r98", label: "Adulteração de Sinais", type: "number" },
-    r99: { id: "r99", label: "Apropriação Indébita", type: "number" },
-    r100: { id: "r100", label: "Estelionato", type: "number" },
-    r101: { id: "r101", label: "Descaminho", type: "number" },
-    r102: { id: "r102", label: "Contrabando", type: "number" },
-    r103: { id: "r103", label: "Crime ambiental", type: "number" },
-    r104: { id: "r104", label: "Outros (crimes)", type: "number" },
-    r106: { id: "r106", label: "Quantidade de equipamentos eletrônicos apreendidos", type: "number" },
-    r107: { id: "r107", label: "Quantidade de medicamentos apreendidos/similares", type: "number" },
-    r108: { id: "r108", label: "Quantidade de cigarros", type: "number" },
-    r109: { id: "r109", label: "Quantidade de armas de fogo apreendidas", type: "number" },
-    r110: { id: "r110", label: "Quantidade de veículos recuperados (furto, roubo, receptação, etc.)", type: "number" },
-    r111: { id: "r111", label: "Quantidade de cocaína apreendida (em Kg)", type: "number", step: "0.001" },
-    r112: { id: "r112", label: "Quantidade de crack apreendido (em Kg)", type: "number", step: "0.001" },
-    r113: { id: "r113", label: "Quantidade de maconha apreendida (em Kg)", type: "number", step: "0.001" },
-    r114kg: { id: "r114kg", label: "Quantidade de outros entorpecentes (em Kg)", type: "number", step: "0.001" },
-    r114un: { id: "r114un", label: "Quantidade de outros entorpecentes (em UN)", type: "number", step: "1" },
-    r115: { id: "r115", label: "Animais apreendidos", type: "number" },
-    r116: { id: "r116", label: "Nº de BOPC´s Confeccionados (criminal e acidente de trânsito)", type: "number" }
-  };
-
-  function pick(ids) { return ids.map(id => M[id]).filter(Boolean); }
-
-  const STD_OP_SECTIONS = (includeQty, includeAiippp, extraIds) => {
-    const prod = includeQty ? ["op_quantidade", "r61"] : ["r61"];
-    const auts = includeAiippp
-      ? ["r48", "r49", "r51", "r52", "r53", "r54", "r55"]
-      : ["r48", "r49", "r51", "r52", "r54", "r55"];
-    return [
-      { title: "Abordagem e Condutores", fields: pick([...prod, ...auts]) },
-      { title: "Etilômetro e Alcoolemia", fields: pick(["r62", "r63", "r64", "r65", ...(extraIds || [])]) },
-      { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
-      { title: "Remoção de Veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) }
-    ];
-  };
-
-  const ATIVIDADES = {
-    "RDA": { name: "RDA", color: ATIVIDADE_CORES["RDA"], isOperation: false, supportsBo: true, sections: [
-      { title: "Produtividade", fields: pick(["r7", "r8", "r9", "r10", "r11", "r12", "r13"]) },
-      { title: "Mapa Força", fields: pick(["r15", "r16", "r17"]) },
-      { title: "Ocorrências atendidas", fields: pick(["r19", "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27", "r28"]) },
-      { title: "Remoção de veículos", fields: pick(["r30", "r31", "r32", "r33", "r34", "r35", "r36"]) },
-      { title: "Fiscalização de Veículos", fields: pick(["r38", "r39", "r40", "r41", "r42", "r43", "r44", "r45", "r46"]) },
-      { title: "Condutores", fields: pick(["r48", "r49"]) },
-      { title: "Autuações de Trânsito", fields: pick(["r51", "r52", "r53", "r54", "r55"]) },
-      { title: "Arla 32", fields: pick(["r57", "r58", "r59"]) },
-      { title: "Fiscalização de condutores", fields: pick(["r61", "r62", "r63", "r64", "r65", "r66", "r67", "r68"]) },
-      { title: "Campanhas Educativas", fields: pick(["r70", "r71", "r72", "r73", "r74", "r75", "r76", "r77", "r78", "r79"]) },
-      { title: "Eventos", fields: pick(["r81", "r82", "r83", "r84", "r85", "r86", "r87"]) },
-      { title: "Ocorrências criminais", fields: pick(["r89", "r90", "r91"]) },
-      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) },
-      { title: "Itens apreendidos", fields: pick(["r106", "r107", "r108", "r109", "r110", "r111", "r112", "r113", "r114kg", "r114un", "r115", "r116"]) }
-    ]},
-    "DEJEM": { name: "DEJEM", color: ATIVIDADE_CORES["DEJEM"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
-    "FIM DA LINHA": { name: "FIM DA LINHA", color: ATIVIDADE_CORES["FIM DA LINHA"], isOperation: true, hasGuincho: true, sections: [
-      { title: "Operação e Ocorrências", fields: pick(["op_quantidade", "r8", "r61", "r48", "r49", "r51", "r52", "r54", "r55"]) },
-      { title: "Etilômetro e Ônibus", fields: pick(["r62", "r63", "r64", "r65", "r41", "r33"]) },
-      { title: "Ocorrências Criminais e Apreensões", fields: pick(["r91", "r89", "r106", "r107", "r108", "r109", "r111", "r112", "r113", "r114kg", "r114un"]) },
-      { title: "Crimes", fields: pick(["r93", "r94", "r95", "r96", "r97", "r98", "r99", "r100", "r101", "r102", "r103", "r104"]) }
-    ]},
-    "MECS": { name: "MECS", color: ATIVIDADE_CORES["MECS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "ODS": { name: "ODS", color: ATIVIDADE_CORES["ODS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false, ["op_presos_alcoolemia"]) },
-    "CAVALO DE AÇO": { name: "CAVALO DE AÇO", color: ATIVIDADE_CORES["CAVALO DE AÇO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "CAMINHÃO": { name: "CAMINHÃO", color: ATIVIDADE_CORES["CAMINHÃO"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
-    "PRÓ-CARGA (VUC)": { name: "PRÓ-CARGA (VUC)", color: ATIVIDADE_CORES["PRÓ-CARGA (VUC)"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, false) },
-    "PP - PRODUTOS PERIGOSOS": { name: "PP - PRODUTOS PERIGOSOS", color: ATIVIDADE_CORES["PP - PRODUTOS PERIGOSOS"], isOperation: true, hasGuincho: true, sections: STD_OP_SECTIONS(true, true) },
-    "Event. Esportivos-Futebol, etc": { name: "Event. Esportivos-Futebol, etc", color: ATIVIDADE_CORES["Event. Esportivos-Futebol, etc"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "Show": { name: "Show", color: ATIVIDADE_CORES["Show"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "Manifestações": { name: "Manifestações", color: ATIVIDADE_CORES["Manifestações"], isOperation: true, sections: STD_OP_SECTIONS(false, false) },
-    "OS - Ordens de Serviço": { name: "OS - Ordens de Serviço", color: ATIVIDADE_CORES["OS - Ordens de Serviço"], isOperation: true, hasOsNumber: true, sections: STD_OP_SECTIONS(false, false) },
-    "DELEGADA": { name: "DELEGADA", color: ATIVIDADE_CORES["DELEGADA"], isOperation: true, requiresShift3: true, sections: STD_OP_SECTIONS(false, false) },
-    "OPERAÇÃO DIVERSA": { name: "OPERAÇÃO DIVERSA", color: ATIVIDADE_CORES["OPERAÇÃO DIVERSA"], isOperation: true, sections: STD_OP_SECTIONS(false, false) }
-  };
-
-  return {
-    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
-    DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES)
-  };
-})();
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
