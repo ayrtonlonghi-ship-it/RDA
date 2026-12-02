@@ -304,40 +304,54 @@
   }
 
   // ===== CARREGAMENTO DE DADOS =====
-  // Consultas em SEQUÊNCIA (não em paralelo): cada requisição executa no Apps Script
-  // e disputa o mesmo cadeado global; em paralelo elas derrubavam umas às outras com
-  // "O bloqueio expirou..." quando o servidor estava processando um envio pesado.
-  async function refreshAllData() {
+  // v3.10: no servidor as consultas não esperam mais o cadeado global, então elas
+  // rodam EM PARALELO (antes eram 2 a 5 idas ao Google, uma depois da outra).
+  // { light: true } = só a lista de lançamentos (usado em segundo plano depois de um envio).
+  let refreshSeq = 0;
+  async function refreshAllData(opts = {}) {
+    const seq = ++refreshSeq;
+    const admin = isAdmin();
+    const light = opts.light === true;
     try {
-      const launchRes = await apiCall("listLaunches", { month: state.month });
-      state.launches = launchRes.launches || [];
-      try {
-        const compRes = await apiCall("listCompanies");
-        if (compRes && compRes.companies) state.companies = compRes.companies;
-      } catch (e) {}
-      renderCurrentView();
-      populateCompanySelects();
+      const pedirCompanhias = !light || !(state.companies && state.companies.length);
+      const tarefas = [
+        apiCall("listLaunches", { month: state.month }),
+        pedirCompanhias ? apiCall("listCompanies").catch(() => null) : Promise.resolve(null)
+      ];
+      if (admin && !light) {
+        tarefas.push(
+          apiCall("listDailySheets", { month: state.month, company: state.dailyCompany }).catch(err => ({ __erro: err })),
+          apiCall("getMonthlyInfo", { month: state.month }).catch(() => null),
+          apiCall("listOfficers").catch(err => ({ __erro: err }))
+        );
+      }
+      const [launchRes, compRes, sheetRes, monthlyRes, offRes] = await Promise.all(tarefas);
+      if (seq !== refreshSeq) return; // já existe uma atualização mais nova em andamento
 
-      if (isAdmin()) {
-        const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
-        if (sheetRes) {
+      state.launches = launchRes.launches || [];
+      if (compRes && compRes.companies) state.companies = compRes.companies;
+
+      if (admin && !light) {
+        if (sheetRes && sheetRes.__erro) {
+          toast(sheetRes.__erro.message);
+        } else if (sheetRes) {
           state.dailySheets = sheetRes.days || [];
           if (sheetRes.config) state.monthConfig = sheetRes.config;
         }
-        try {
-          const monthlyRes = await apiCall("getMonthlyInfo", { month: state.month });
-          state.monthlyInfo = monthlyRes && monthlyRes.info ? monthlyRes.info : null;
-        } catch (e) {
-          state.monthlyInfo = null;
+        state.monthlyInfo = monthlyRes && monthlyRes.info ? monthlyRes.info : null;
+        if (offRes && offRes.__erro) {
+          toast(offRes.__erro.message);
+        } else if (offRes && offRes.officers) {
+          state.officers = offRes.officers;
         }
-        const offRes = await apiCall("listOfficers");
-        if (offRes && offRes.officers) state.officers = offRes.officers;
-        renderCurrentView();
       }
+      renderCurrentView();
+      populateCompanySelects();
     } catch (err) {
-      toast(err.message);
+      if (seq === refreshSeq) toast(err.message);
     }
   }
+
 
   // ===== NAVEGAÇÃO =====
   function setView(viewName) {
@@ -2047,14 +2061,20 @@
         const res = await apiCall("submitLaunch", { registro: payload });
         clearDraftForCurrentOp();
         state.editingLaunch = null;
-        state.month = payload.date.slice(0, 7);
+        const mesEnviado = payload.date.slice(0, 7);
+        if (mesEnviado !== state.month) state.launches = [];
+        state.month = mesEnviado;
         $("globalMonthPicker").value = state.month;
-        await refreshAllData();
+        // v3.10: mostra o lançamento na hora; a lista completa atualiza em segundo plano
+        if (res.launch && res.launch.id) {
+          state.launches = [res.launch, ...(state.launches || []).filter(l => l.id !== res.launch.id)];
+        }
+        refreshAllData({ light: true });
 
         if (res.driveError) {
           toast("Lançamento salvo no backup, mas houve aviso na geração: " + res.driveError);
         } else {
-          toast("Lançamento salvo no backup (Mestra). Gere a planilha do dia na aba Planilhas quando quiser.");
+          toast("Lançamento salvo e gravado na planilha do dia.");
         }
         setView("lancamentos");
         if (res.launch && res.launch.id) openDetailModal(res.launch.id);
