@@ -730,7 +730,7 @@
     $("fStartTime").value = "";
     $("fEndTime").value = "";
     $("fLocation").value = "";
-    $("fArea").value = CFG.DEFAULT_AREA || "1º BPTran / 2ª Cia";
+    $("fArea").value = `1º BPTran / ${compUser}`;
     $("fOsNumber").value = "";
     $("fNotes").value = "";
     $("metricSearch").value = "";
@@ -980,7 +980,7 @@
       return;
     }
     if (!state.formBos.length) {
-      wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência registrada para o quadro da 2ª Cia.</p>`;
+      wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência — ela vai para o quadro de BOs da aba RDA da ${esc(($("fCompany") && $("fCompany").value) || "companhia")}.</p>`;
       return;
     }
     wrap.innerHTML = state.formBos.map((b, i) => `
@@ -1090,7 +1090,7 @@
     if (Array.isArray(item.bo) && item.bo.length) {
       lines.push("", "OCORRÊNCIAS / BOs:");
       item.bo.forEach(b => {
-        lines.push(`- VTR: ${b.vehicle || "-"} | Talão: ${b.ticket || "-"} | Nat: ${b.nature || "-"} | DP: ${b.station || "-"}`);
+        lines.push(`- VTR: ${b.vehicle || "-"} | Talão: ${b.ticket || "-"} | Nat: ${b.nature || "-"} | DP: ${b.station || "-"}${b.bopc ? ` | BOPC: ${b.bopc}` : ""}`);
       });
     }
     if (item.notes && item.notes.trim()) {
@@ -1276,7 +1276,10 @@
           <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
         </td>
         <td>${esc(o.re)}</td>
-        <td>${esc(o.team)}</td>
+        <td>
+          <div class="cell-main">${esc(o.team)}</div>
+          <div class="cell-sub">${esc(o.companhia || "2ª Cia")}</div>
+        </td>
         <td>${esc(o.email || "—")}</td>
         <td>
           <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
@@ -1405,6 +1408,52 @@
         </tr>
       `;
     }).join("");
+  }
+
+  // Verificação dos IDs: mostra qual modelo/pasta cada companhia usa e se o ID abre corretamente
+  async function runTemplateCheck(btn) {
+    const box = $("templateCheckResult");
+    if (!box) return;
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Verificando..."; }
+    box.classList.remove("hidden");
+    box.innerHTML = `<p class="page-sub">Abrindo cada planilha modelo e pasta no Drive… isso pode levar alguns segundos.</p>`;
+    try {
+      const res = await apiCall("checkTemplates", { month: state.month });
+      const itens = res.itens || [];
+      const erros = itens.filter(i => i.ok === false).length;
+      const avisos = itens.filter(i => i.ok && i.avisos && i.avisos.length).length;
+      const statusHtml = i => {
+        if (i.ok === false) return `<span class="pill-badge red">Erro</span><div class="cell-sub tpl-check-msg">${esc(i.erro || "")}</div>`;
+        if (i.ok === null) return `<span class="pill-badge amber">Não configurado</span>`;
+        const av = (i.avisos || []).map(a => `<div class="cell-sub tpl-check-msg">⚠ ${esc(a)}</div>`).join("");
+        return `<span class="pill-badge ${av ? "amber" : "green"}">${av ? "OK com aviso" : "OK"}</span>${av}`;
+      };
+      box.innerHTML = `
+        <div class="auth-alert ${erros ? "error" : avisos ? "info" : "success"}" style="margin:0 0 10px;">
+          ${erros ? `${erros} ID(s) com erro — corrija antes de lançar nessas companhias.` : avisos ? "Todos os IDs abrem, mas há avisos para conferir." : "Todos os IDs estão corretos."}
+          Mês verificado: <strong>${esc(formatMonthLabel(res.month || state.month))}</strong>.
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Companhia</th><th>Item</th><th>Arquivo / pasta encontrado</th><th>ID usado</th><th>Resultado</th></tr></thead>
+            <tbody>
+              ${itens.map(i => `
+                <tr>
+                  <td><strong>${esc(i.grupo)}</strong></td>
+                  <td>${esc(i.item)}</td>
+                  <td>${esc(i.nome || "—")}</td>
+                  <td><code class="tpl-check-id">${esc(i.id || "—")}</code></td>
+                  <td>${statusHtml(i)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="auth-alert error" style="margin:0;">${esc(err.message)}</div>`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
   }
 
   function openChangePasswordModal(forced) {
@@ -1838,10 +1887,13 @@
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
-        // Equipes mudam por companhia; zera a equipe e limpa rascunho da operação
+        // Equipes por companhia: mantém a equipe escolhida se ela existir na nova companhia
+        const equipeAnterior = $("fTeam").value;
         populateTeamOptions($("fTeam"), $("fCompany").value);
-        $("fTeam").value = "";
-        clearDraftForCurrentOp();
+        const opcoes = Array.from($("fTeam").options).map(o => o.value);
+        $("fTeam").value = opcoes.includes(equipeAnterior) ? equipeAnterior : "";
+        // Batalhão de área padrão acompanha a companhia ("1º BPTran / 3ª Cia")
+        if (/^1º BPTran \/ /.test($("fArea").value || "")) $("fArea").value = `1º BPTran / ${$("fCompany").value}`;
         applyTeamShiftRules();
         renderLaunchFormView();
       };
@@ -2136,6 +2188,10 @@
         await refreshAllData();
       } catch (err) { toast(err.message); }
     };
+
+    if ($("btnCheckTemplates")) {
+      $("btnCheckTemplates").onclick = () => runTemplateCheck($("btnCheckTemplates"));
+    }
 
     if ($("companyConfigBody")) {
       $("companyConfigBody").oninput = (e) => {
