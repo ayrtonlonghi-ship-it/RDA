@@ -102,6 +102,10 @@
     return Number(n || 0).toLocaleString("pt-BR");
   }
 
+  function formatDec(n) {
+    return Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  }
+
   function esc(str) {
     return String(str == null ? "" : str)
       .replaceAll("&", "&amp;")
@@ -510,19 +514,30 @@
     const teamTxt = team === "ALL" ? "Todas as equipes" : team;
     $("rmSubtitle").textContent = `${formatMonthLabel(state.month)} · ${teamTxt}`;
 
-    let totalAut = 0, totalFisc = 0, totalOcor = 0, totalRem = 0, totalEf = 0, totalVtr = 0;
+    let totalAut = 0, totalOcor = 0, totalRem = 0, totalEf = 0, totalVtr = 0;
+    // v3.12: totais do quadro "Resumo operacional"
+    let totalDrogasKg = 0, totalMotosRem = 0, totalCaminhoesRem = 0;
+    let totalAutEst = 0, totalAutMun = 0, totalArmas = 0, totalProcurados = 0;
     const daysActive = new Set();
     const daysCount = daysInMonth(state.month);
     const byDay = Array.from({ length: daysCount }, () => 0);
 
     filtered.forEach(item => {
+      const v = item.values || {};
       const k = computeLaunchKpis(item);
       totalAut += k.autuacoes;
-      totalFisc += k.veicFisc;
       totalOcor += k.ocorrencias;
       totalRem += k.veicRem;
       totalEf += k.efetivo;
       totalVtr += k.viaturas;
+      // Drogas = peso total (cocaína + crack + maconha + outros, em kg)
+      totalDrogasKg += num(v.r111) + num(v.r112) + num(v.r113) + num(v.r114kg);
+      totalMotosRem += num(v.r30);
+      totalCaminhoesRem += num(v.r32);
+      totalAutEst += num(v.r51);
+      totalAutMun += num(v.r52);
+      totalArmas += num(v.r109);
+      totalProcurados += num(v.r91);
       if (item.date && item.date.startsWith(state.month)) {
         daysActive.add(item.date);
         const dayNum = parseInt(item.date.slice(8, 10), 10);
@@ -531,9 +546,17 @@
     });
 
     $("kpiAutuacoes").textContent = formatInt(totalAut);
-    $("kpiVeicFisc").textContent = formatInt(totalFisc);
     $("kpiOcorrencias").textContent = formatInt(totalOcor);
-    $("kpiVeicRem").textContent = formatInt(totalRem);
+
+    // v3.12: quadro "Resumo operacional" (respeita os filtros da tela)
+    $("roDrogas").textContent = `${formatDec(totalDrogasKg)} kg`;
+    $("roVeicRem").textContent = formatInt(totalRem);
+    $("roMotosRem").textContent = formatInt(totalMotosRem);
+    $("roCaminhoesRem").textContent = formatInt(totalCaminhoesRem);
+    $("roAutEstaduais").textContent = formatInt(totalAutEst);
+    $("roAutMunicipais").textContent = formatInt(totalAutMun);
+    $("roArmas").textContent = formatInt(totalArmas);
+    $("roProcurados").textContent = formatInt(totalProcurados);
 
     $("statLancamentos").textContent = formatInt(filtered.length);
     $("statDias").textContent = `${daysActive.size} / ${daysCount}`;
@@ -1770,24 +1793,26 @@
     $("btnViewAllLancamentos").onclick = () => setView("lancamentos");
     $("btnExportDay").onclick = openDayExportModal;
 
-    // Filtros Resumo Mensal
-    ["rmFilterTeam", "rmFilterActivity", "rmFilterDate"].forEach(id => {
+    // Filtros Resumo Mensal (v3.12: filtro de Companhia também re-renderiza a tela — correção)
+    ["rmFilterTeam", "rmFilterActivity", "rmFilterDate", "rmFilterCompany"].forEach(id => {
       $(id).onchange = renderResumoMensal;
     });
     $("rmClearFilters").onclick = () => {
       $("rmFilterTeam").value = "ALL";
       $("rmFilterActivity").value = "ALL";
       $("rmFilterDate").value = "";
+      if ($("rmFilterCompany")) $("rmFilterCompany").value = "ALL";
       renderResumoMensal();
     };
 
-    // Filtros Resumo Geral
-    ["rgFilterTeam", "rgFilterDate"].forEach(id => {
+    // Filtros Resumo Geral (v3.12: filtro de Companhia também re-renderiza a tela — correção)
+    ["rgFilterTeam", "rgFilterDate", "rgFilterCompany"].forEach(id => {
       $(id).onchange = renderResumoGeral;
     });
     $("rgClearFilters").onclick = () => {
       $("rgFilterTeam").value = "ALL";
       $("rgFilterDate").value = "";
+      if ($("rgFilterCompany")) $("rgFilterCompany").value = "ALL";
       renderResumoGeral();
     };
 
