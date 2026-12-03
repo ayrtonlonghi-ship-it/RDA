@@ -2189,7 +2189,7 @@
       try {
         const res = await apiCall("health", {}, { skipAuth: true });
         $("configUrlModal").classList.add("hidden");
-        toast(`Conectado com sucesso! (${res.usersCount || 0} usuários cadastrados)`);
+        toast(`Conectado com sucesso! (servidor RDA v${res.versao || "?"})`);
       } catch (err) {
         toast("Salvo, mas o teste falhou: " + err.message);
       }
