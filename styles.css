@@ -731,6 +731,11 @@ textarea {
   margin-bottom: 18px;
 }
 
+/* v3.12: linha superior com 2 cartões (Autuações e Ocorrências atendidas) */
+.kpi-grid.kpi-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .kpi-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1392,6 +1397,38 @@ textarea {
   overflow-y: auto;
 }
 
+/* ===== RESUMO OPERACIONAL (quadro de totais do filtro) — v3.12 ===== */
+.ro-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 36px;
+}
+
+.ro-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.ro-item:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
+.ro-item span {
+  color: #4b5563;
+}
+
+.ro-item strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 /* ===== RESPONSIVE ===== */
 @media (max-width: 1080px) {
   .kpi-grid {
@@ -1437,10 +1474,20 @@ textarea {
   .bo-row {
     grid-template-columns: 1fr;
   }
+  .ro-grid {
+    grid-template-columns: 1fr;
+  }
+  .ro-item:nth-last-child(-n + 2) {
+    border-bottom: 1px solid var(--border);
+  }
+  .ro-item:last-child {
+    border-bottom: none;
+  }
 }
 
 @media (max-width: 560px) {
   .kpi-grid,
+  .kpi-grid.kpi-grid-2,
   .form-grid-4,
   .form-grid-3,
   .form-grid-2 {
