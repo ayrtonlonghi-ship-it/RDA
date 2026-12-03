@@ -406,16 +406,22 @@
     return { autuacoes, veicFisc, veicRem, ocorrencias, efetivo, viaturas };
   }
 
-  // v3.12: filtro de atividade — os lançamentos do acesso sem login são gravados como
-  // RDA com equipe "DEJEM Matutina"/"DELEGADA MATUTINA"; filtrar por DEJEM ou DELEGADA
-  // também deve encontrá-los (qualquer turno: Matutina, Vespertina ou Noturna).
+  // v3.12: os envios do acesso sem login são gravados como RDA com equipe
+  // "DEJEM Matutina"/"DELEGADA MATUTINA" — no filtro e no Resumo Geral eles contam
+  // como DEJEM/DELEGADA (qualquer turno: Matutina, Vespertina ou Noturna).
+  function atividadeEfetiva(item) {
+    if (item.operation === "RDA") {
+      const t = norm(item.team || "");
+      if (t.startsWith("dejem")) return "DEJEM";
+      if (t.startsWith("delegada")) return "DELEGADA";
+    }
+    return item.operation;
+  }
+
   function matchAtividade(item, activity) {
     if (!activity || activity === "ALL") return true;
-    if (item.operation === activity) return true;
-    if (activity === "DEJEM" || activity === "DELEGADA") {
-      return item.operation === "RDA" && norm(item.team || "").startsWith(norm(activity));
-    }
-    return false;
+    if (item.operation === activity) return true; // "RDA" continua achando tudo gravado como RDA
+    return atividadeEfetiva(item) === activity;
   }
 
   function filterLaunches({ team, activity, date, search, includeDeleted, company }) {
@@ -688,7 +694,10 @@
     });
 
     filtered.forEach(item => {
-      const op = SCHEMA.ATIVIDADES[item.operation] ? item.operation : "OPERAÇÃO DIVERSA";
+      // v3.12: RDA das equipes DEJEM/DELEGADA (acesso sem login) conta nas linhas e
+      // cartões DEJEM/DELEGADA do Resumo Geral — e não na linha RDA
+      const ef = atividadeEfetiva(item);
+      const op = SCHEMA.ATIVIDADES[ef] ? ef : "OPERAÇÃO DIVERSA";
       const g = grouped[op];
       const k = computeLaunchKpis(item);
       g.count += 1;
