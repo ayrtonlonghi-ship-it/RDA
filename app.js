@@ -406,6 +406,18 @@
     return { autuacoes, veicFisc, veicRem, ocorrencias, efetivo, viaturas };
   }
 
+  // v3.12: filtro de atividade — os lançamentos do acesso sem login são gravados como
+  // RDA com equipe "DEJEM Matutina"/"DELEGADA MATUTINA"; filtrar por DEJEM ou DELEGADA
+  // também deve encontrá-los (qualquer turno: Matutina, Vespertina ou Noturna).
+  function matchAtividade(item, activity) {
+    if (!activity || activity === "ALL") return true;
+    if (item.operation === activity) return true;
+    if (activity === "DEJEM" || activity === "DELEGADA") {
+      return item.operation === "RDA" && norm(item.team || "").startsWith(norm(activity));
+    }
+    return false;
+  }
+
   function filterLaunches({ team, activity, date, search, includeDeleted, company }) {
     const q = norm(search);
     const myRe = !isAdmin() && state.user ? norm(state.user.re) : "";
@@ -414,7 +426,7 @@
       if (!includeDeleted && item.deleted) return false;
       if (company && company !== "ALL" && (item.company || "2ª Cia") !== company) return false;
       if (team && team !== "ALL" && item.team !== team) return false;
-      if (activity && activity !== "ALL" && item.operation !== activity) return false;
+      if (!matchAtividade(item, activity)) return false;
       if (date && item.date !== date) return false;
       if (q) {
         const hay = norm(`${item.responsavelNome} ${item.responsavelRe} ${item.team} ${item.operation} ${item.location} ${item.area} ${item.notes}`);
