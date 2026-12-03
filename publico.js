@@ -175,7 +175,7 @@
     const decimal = step !== "1";
     return `
       <div class="pub-metric">
-        <label for="pm_${esc(id)}">${esc(label(id))} <span class="req">*</span></label>
+        <label for="pm_${esc(id)}">${esc(label(id))}</label>
         <input class="metric-pub-input" id="pm_${esc(id)}" data-pub-metric="${esc(id)}"
           type="number" min="0" step="${esc(step)}" inputmode="${decimal ? "decimal" : "numeric"}" />
       </div>`;
@@ -456,9 +456,8 @@
     for (const o of gateFirst) {
       const v = st.values[o.id];
       const inp = document.querySelector(`[data-pub-metric="${o.id}"]`);
-      if (!isFilled(v)) {
-        return { msg: `Preencha "${label(o.id)}". Informe 0 quando não houver resultado.`, el: markInvalid(inp) };
-      }
+      // v3.11: resultados são OPCIONAIS — campo em branco vale 0; só valida o que foi digitado
+      if (!isFilled(v)) continue;
       const n = Number(v);
       if (!Number.isFinite(n) || n < 0) {
         return { msg: `Valor inválido em "${label(o.id)}".`, el: markInvalid(inp) };
@@ -473,7 +472,7 @@
   function collectPayload() {
     const h = headerFields();
     const values = {};
-    ALL_IDS.forEach(id => { values[id] = Number(st.values[id]); });
+    ALL_IDS.forEach(id => { values[id] = Number(st.values[id]) || 0; }); // v3.11: em branco = 0
     return {
       registro: {
         company: h.company,
