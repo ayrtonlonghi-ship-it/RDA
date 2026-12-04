@@ -1403,9 +1403,9 @@
     if ($("monthlyStatus")) {
       $("monthlyStatus").textContent = mensalInfo
         ? `Planilha mensal gerada: ${mensalInfo.nome}`
-        : "A planilha mensal compilada ainda não foi gerada para este mês.";
+        : "A planilha mensal ainda não foi gerada para este mês (clique em "Baixar planilha mensal (.xlsx)" para gerar e baixar de uma vez).";
     }
-    if ($("btnDownloadMonthly")) $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
+    // O botão de download mensal agora gera/atualiza antes de baixar, então fica sempre visível.
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
@@ -1424,10 +1424,7 @@
         ? `<a href="${esc(d.spreadsheetUrl)}" target="_blank" rel="noopener" class="link-action">${esc(d.spreadsheetName || "Abrir no Google Sheets")}</a>`
         : `<span class="page-sub">—</span>`;
 
-      const btnGerar = `<button class="btn btn-primary btn-sm" type="button" data-generate-day="${esc(d.date)}">${d.notGenerated ? "Gerar planilha do dia" : "Atualizar planilha"}</button>`;
-      const btnBaixar = d.notGenerated
-        ? `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}" title="Gera e baixa a planilha do dia em .xlsx">Baixar (.xlsx)</button>`
-        : `<button class="btn btn-secondary btn-sm" type="button" data-download-day="${esc(d.date)}">Baixar (.xlsx)</button>`;
+      const btnBaixar = `<button class="btn btn-primary btn-sm" type="button" data-download-day="${esc(d.date)}" title="Atualiza com os últimos lançamentos e baixa a planilha do dia em .xlsx">Baixar planilha do dia (.xlsx)</button>`;
       const btnCsv = `<button class="btn btn-secondary btn-sm" type="button" data-download-day-csv="${esc(d.date)}" title="Baixa os dados do dia em CSV (abre no Excel)">Baixar (CSV)</button>`;
 
       return `
@@ -1438,7 +1435,6 @@
           <td>${status}</td>
           <td>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              ${btnGerar}
               ${btnBaixar}
               ${btnCsv}
             </div>
@@ -2299,27 +2295,6 @@
     }
 
     $("dailySheetsBody").onclick = async (e) => {
-      const genDate = e.target.closest("[data-generate-day]")?.dataset.generateDay;
-      if (genDate) {
-        const btn = e.target.closest("[data-generate-day]");
-        const label = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "Gerando...";
-        try {
-          const res = await apiCall("syncDayToSheet", { date: genDate, company: state.dailyCompany });
-          if (res.erros && res.erros.length) {
-            toast(`Planilha gerada com ${res.erros.length} erro(s): ${res.erros[0]}`);
-          } else {
-            toast(`Planilha de ${formatDateBr(genDate)} gerada (${res.synced || 0} lançamento(s)).`);
-          }
-          await refreshAllData();
-        } catch (err) {
-          toast(err.message);
-          btn.disabled = false;
-          btn.textContent = label;
-        }
-        return;
-      }
       const dlDate = e.target.closest("[data-download-day]")?.dataset.downloadDay;
       if (dlDate) {
         await downloadDayXlsx(dlDate, e.target.closest("[data-download-day]"));
@@ -2349,30 +2324,13 @@
       };
     }
 
-    if ($("btnGenerateMonthly")) {
-      $("btnGenerateMonthly").onclick = async () => {
-        const btn = $("btnGenerateMonthly");
-        btn.disabled = true;
-        btn.textContent = "Gerando...";
-        try {
-          const res = await apiCall("generateMonthly", { month: state.month });
-          toast(`Planilha mensal compilada gerada (${res.dias || 0} dias, ${res.lancamentos || 0} lançamento(s)).`);
-          await refreshAllData();
-        } catch (err) {
-          toast(err.message);
-          btn.disabled = false;
-          btn.textContent = "Gerar planilha mensal";
-        }
-        return;
-      };
-    }
-
+    // Único botão mensal: gera/atualiza com os últimos lançamentos e baixa .xlsx em um passo.
     if ($("btnDownloadMonthly")) {
       $("btnDownloadMonthly").onclick = async () => {
         const btn = $("btnDownloadMonthly");
         const label = btn.textContent;
         btn.disabled = true;
-        btn.textContent = "Preparando...";
+        btn.textContent = "Preparando mensal...";
         try {
           const res = await apiCall("exportMonthlyXlsx", { month: state.month });
           if (!res.base64) throw new Error("Resposta sem arquivo do servidor.");
@@ -2380,7 +2338,7 @@
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || ("RDA_MENSAL_" + state.month + ".xlsx"));
-          toast("Planilha mensal baixada (.xlsx).");
+          toast("Planilha mensal baixada (.xlsx) com os últimos lançamentos.");
         } catch (err) {
           toast(err.message);
         } finally {
