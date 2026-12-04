@@ -1591,7 +1591,7 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.filename || ("RDA_2CIA_" + date + ".xlsx"));
       toast("Planilha do dia atualizada e baixada (.xlsx).");
-      await refreshAllData();
+      refreshAllData({ light: true }).catch(() => {}); // em segundo plano: não segura o botão
     } catch (err) {
       // Fallback: oferece o download em CSV (sempre funciona, sai dos dados do backup)
       const querCsv = confirm("O download da planilha formatada (.xlsx) falhou:\n" + err.message + "\n\nBaixar os dados do dia em CSV (abre no Excel)?");
