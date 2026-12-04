@@ -948,17 +948,16 @@
                 <div class="accent-bar"></div>
                 <div>
                   <h3>Backup na Planilha Mestra e downloads</h3>
-                  <p>Cada envio é gravado automaticamente no backup da Planilha Mestra (abas Banco_de_Dados_RDA e Envios_Codigos). A planilha do dia formatada agora é gerada APENAS quando você clicar — sem gerar a cada envio.</p>
+                  <p>Cada envio é gravado automaticamente no backup da Planilha Mestra (abas Banco_de_Dados_RDA e Envios_Codigos). A planilha formatada é montada na hora em que você clicar em Baixar, sempre com os últimos lançamentos.</p>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <button id="btnGenerateMonthly" class="btn btn-primary" type="button">Gerar planilha mensal</button>
-                <button id="btnDownloadMonthly" class="btn btn-secondary hidden" type="button">Baixar mensal (.xlsx)</button>
+                <button id="btnDownloadMonthly" class="btn btn-primary" type="button">Baixar mensal (.xlsx)</button>
                 <button id="btnExportMonthCsv" class="btn btn-secondary" type="button">Baixar dados do mês (CSV)</button>
               </div>
             </div>
             <p class="page-sub" id="monthlyStatus">A planilha mensal compilada ainda não foi gerada para este mês.</p>
-            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. A <strong>planilha mensal</strong> compila todos os lançamentos do mês por companhia (abas 01–31 e Total do modelo do batalhão). O CSV contém todos os lançamentos do mês (uma linha por indicador). Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo.</p>
+            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. A <strong>planilha mensal</strong> compila todos os lançamentos do mês por companhia (abas 01–31 e Total do modelo do batalhão). O CSV contém todos os lançamentos do mês (uma linha por indicador). Para o arquivo formatado de um dia específico, use "Baixar (.xlsx)" na lista abaixo — ele já atualiza e baixa de uma vez.</p>
           </div>
 
           <div class="card">
@@ -967,7 +966,7 @@
                 <div class="accent-bar"></div>
                 <div>
                   <h3>Planilhas por dia do mês</h3>
-                  <p>Cada companhia tem sua planilha separada. Gere quando quiser — se houver envio ou exclusão depois de gerar, o dia fica marcado como Desatualizada.</p>
+                  <p>Cada companhia tem sua planilha separada. É só clicar em Baixar: a planilha é refeita com os últimos lançamentos e baixada na hora.</p>
                 </div>
               </div>
               <div class="field-group" style="min-width:180px;">
