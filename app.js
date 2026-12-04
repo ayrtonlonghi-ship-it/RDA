@@ -1402,9 +1402,10 @@
     const mensalInfo = state.monthlyInfo;
     if ($("monthlyStatus")) {
       $("monthlyStatus").textContent = mensalInfo
-        ? `Planilha mensal pronta: ${mensalInfo.nome} (${mensalInfo.dias || 0} dia(s), ${mensalInfo.lancamentos || 0} lançamento(s)).`
-        : "Clique em 'Baixar mensal (.xlsx)' para baixar os dados compilados do mês selecionado.";
+        ? `Planilha mensal gerada: ${mensalInfo.nome}`
+        : "A planilha mensal compilada ainda não foi gerada para este mês.";
     }
+    if ($("btnDownloadMonthly")) $("btnDownloadMonthly").classList.toggle("hidden", !mensalInfo);
 
     const tbody = $("dailySheetsBody");
     if (!state.dailySheets.length) {
@@ -1856,12 +1857,11 @@
     };
 
     // Filtros Lançamentos
-    ["lcFilterCompany", "lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
-      if ($(id)) $(id).onchange = renderLancamentos;
+    ["lcFilterTeam", "lcFilterActivity", "lcFilterDate", "lcShowDeleted"].forEach(id => {
+      $(id).onchange = renderLancamentos;
     });
     $("lcSearch").oninput = renderLancamentos;
     $("lcClearFilters").onclick = () => {
-      if ($("lcFilterCompany")) $("lcFilterCompany").value = "ALL";
       $("lcFilterTeam").value = "ALL";
       $("lcFilterActivity").value = "ALL";
       $("lcFilterDate").value = "";
@@ -1881,7 +1881,6 @@
           else state.selectedLaunchIds.delete(id);
         });
         const visible = filterLaunches({
-          company: $("lcFilterCompany") ? ($("lcFilterCompany").value || "ALL") : "ALL",
           team: $("lcFilterTeam").value || "ALL",
           activity: $("lcFilterActivity").value || "ALL",
           date: $("lcFilterDate").value || "",
@@ -1899,7 +1898,6 @@
       if (cb.checked) state.selectedLaunchIds.add(id);
       else state.selectedLaunchIds.delete(id);
       const visible = filterLaunches({
-        company: $("lcFilterCompany") ? ($("lcFilterCompany").value || "ALL") : "ALL",
         team: $("lcFilterTeam").value || "ALL",
         activity: $("lcFilterActivity").value || "ALL",
         date: $("lcFilterDate").value || "",
@@ -2362,10 +2360,10 @@
           await refreshAllData();
         } catch (err) {
           toast(err.message);
-        } finally {
           btn.disabled = false;
           btn.textContent = "Gerar planilha mensal";
         }
+        return;
       };
     }
 
