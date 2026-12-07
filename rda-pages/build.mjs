@@ -29,3 +29,9 @@ writeFileSync('pages-dist/_worker.js',bundle);
 writeFileSync('pages-dist/workbook.js',workbook);
 writeFileSync('pages-dist/_routes.json',JSON.stringify({version:1,include:['/api'],exclude:[]}));
 console.log('Worker: '+Buffer.byteLength(bundle)+' bytes; gzip: '+gzipSync(bundle).length+' bytes.');
+
+const deployment = {
+  commit: process.env.CF_PAGES_COMMIT_SHA || null,
+  branch: process.env.CF_PAGES_BRANCH || null
+};
+writeFileSync('pages-dist/release.json',JSON.stringify(deployment));
