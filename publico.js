@@ -4,7 +4,7 @@
 // resultados do serviço Delegada/Dejem, sem login.
 // Identificação declarada: Nome + RE + ID da escala (o ID fica só no site).
 // Backend: ações públicas publicSubmitDejemDelegada / publicFindDejemDelegada
-// do Codigo.gs 3.7, que reutilizam o roteamento do RDA das equipes
+// que reutilizam o roteamento do RDA das equipes
 // DEJEM/DELEGADA (aba RDA + aba DEJEM/DELEGADA, coluna do turno).
 // =====================================================================
 (() => {
@@ -14,14 +14,11 @@
   const SCHEMA = window.RDA_SCHEMA || {};
   const METRICS = SCHEMA.METRICS || {};
 
-  const LS_WEBAPP = "rda2cia_webapp_url"; // mesma chave do app.js
   const LS_DRAFT = "rda2cia_pub_draft_v1";
   const HASH = "#dejem";
 
   const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => "r" + (a + i));
 
-  // ATENÇÃO: os ids abaixo espelham INDICADORES_PUBLICO_DEJEM_DELEGADA do Codigo.gs
-  // (INDICADORES_COLUNA_RDA_DEJEM_DELEGADA + INDICADORES_SERVICO_RDA). Se um lado mudar, o outro TAMBÉM.
   //   aba "RDA" -> aba RDA, coluna da equipe (DEJEM/DELEGADA + turno)
   //   aba "OP"  -> aba DEJEM ou DELEGADA, coluna do turno
   const PUB_SECTIONS = [
@@ -51,7 +48,7 @@
     { id: "r25", label: "Total de Sinistros de trânsito com vítima (exceto fatal)", parts: [] }
   ];
 
-  // Nome da equipe gravado na planilha (espelha EQUIPE_PUBLICA_POR_ATIVIDADE do Codigo.gs)
+  // Nome da equipe gravado na planilha
   const EQUIPE_PLANILHA = {
     DEJEM: { Matutino: "DEJEM Matutina", Vespertino: "DEJEM Vespertina", Noturno: "DEJEM Noturna" },
     DELEGADA: { Matutino: "DELEGADA MATUTINA", Vespertino: "DELEGADA VESPERTINA", Noturno: "DELEGADA NOTURNA" }
@@ -107,28 +104,20 @@
   }
   const reValid = v => /^\d{6}[0-9A-Z]$/.test(String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, ""));
 
-  function webappUrl() {
-    let ls = "";
-    try { ls = localStorage.getItem(LS_WEBAPP) || ""; } catch (e) {}
-    return (ls || CFG.WEBAPP_URL || "").trim();
-  }
-
   async function api(action, payload) {
-    const url = webappUrl();
-    if (!url) throw new Error("Conexão com a planilha não configurada. Avise a administradora.");
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 100000);
     let res;
     try {
-      res = await fetch(url, {
+      res = await fetch(CFG.API_URL, {
         method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.assign({ action }, payload || {})),
         signal: controller.signal
       });
     } catch (err) {
       throw new Error(err && err.name === "AbortError"
-        ? "O servidor demorou para responder. Verifique a internet e tente novamente — antes de reenviar, use \"Corrigir meu lançamento\" para conferir se o registro já foi salvo."
+        ? "O servidor demorou para responder. Mantenha esta página aberta e tente novamente."
         : "Não foi possível conectar ao servidor. Verifique a internet e tente novamente.");
     } finally {
       clearTimeout(t);
@@ -137,9 +126,6 @@
     try { data = await res.json(); } catch (e) { throw new Error("Resposta inválida do servidor."); }
     if (!data || !data.ok) {
       const msg = (data && (data.erro || data.error || data.message)) || "Erro ao processar a solicitação.";
-      if (/não reconhecida/i.test(msg)) {
-        throw new Error("O servidor ainda não tem o acesso sem login (Codigo.gs 3.7). Avise a administradora para publicar a nova versão.");
-      }
       throw new Error(msg);
     }
     return data;
@@ -242,10 +228,7 @@
       : "Nenhuma atividade selecionada.";
     const nome = titleCase(abaOpName());
     $("pubResultsTitle").textContent = `Resultados do RDA da equipe ${a ? nome : "Delegada/Dejem"}`;
-    $("pubRoutingText").textContent =
-      "Visibilidade, efetivo, viaturas de 04 rodas, ocorrências criminais, crimes e itens apreendidos alimentam a aba RDA, " +
-      `na coluna da equipe e do turno. Fiscalização, condutores, autuações e remoções alimentam a aba ${a ? abaOpName() : "DEJEM ou DELEGADA"}` +
-      (comp ? `, na planilha do dia da ${comp}.` : ", na planilha do dia da companhia selecionada.");
+    $("pubRoutingText").textContent = "Os resultados ficam no banco D1 e entram no Excel quando o relatório for baixado.";
     document.querySelectorAll("[data-aba-op]").forEach(el => { el.textContent = `Aba ${abaOpName()}`; });
     $("pubNoActivity").classList.toggle("hidden", !!a);
     $("pubSectionsInner").classList.toggle("hidden", !a);
@@ -341,21 +324,26 @@
   }
 
   // ===== rascunho local (não usado durante correção) =====
+  let localDraft;
   function scheduleDraft() {
     if (st.editing) return;
     clearTimeout(st.draftTimer);
     st.draftTimer = setTimeout(() => {
       try {
-        localStorage.setItem(LS_DRAFT, JSON.stringify({
+        localDraft = structuredClone({
           savedAt: Date.now(), atividade: st.atividade, values: st.values, bos: st.bos, header: headerFields()
-        }));
+        });
       } catch (e) {}
     }, 400);
   }
-  function clearDraft() { try { localStorage.removeItem(LS_DRAFT); } catch (e) {} }
+  function clearDraft() {
+    clearTimeout(st.draftTimer);
+    localDraft = null;
+    try { localStorage.removeItem(LS_DRAFT); } catch {}
+  }
   function loadDraft() {
     try {
-      const d = JSON.parse(localStorage.getItem(LS_DRAFT) || "null");
+      const d = localDraft;
       if (!d || !d.savedAt || Date.now() - d.savedAt > 3 * 24 * 3600 * 1000) return false;
       st.atividade = d.atividade || "";
       st.values = d.values || {};
@@ -376,7 +364,7 @@
     $("pubBtnReview").textContent = ed ? "Revisar e enviar correção" : "Revisar e enviar";
     if (ed) {
       $("pubEditingText").textContent =
-        `Protocolo ${ed.protocolo} · ${ed.company || ""} · ${ed.atividade} · ${dateBr(ed.date)} · ${ed.shift}. Ao enviar, o lançamento anterior será substituído na planilha.`;
+        `Protocolo ${ed.protocolo} · ${ed.company || ""} · ${ed.atividade} · ${dateBr(ed.date)} · ${ed.shift}. Ao enviar, o lançamento anterior será atualizado no banco.`;
     }
   }
 
@@ -397,16 +385,19 @@
     refreshAll();
   }
 
-  async function findLaunch(re, idEscala, btn) {
+  async function findLaunch(re, idEscala, btn, correctionCode = $("pubCorrCode").value.trim()) {
     showAlert("");
     if (!reValid(re)) { showAlert("Informe o RE completo com dígito (ex.: 123456-7)."); return; }
     if (!String(idEscala || "").trim()) { showAlert("Informe o ID da escala."); return; }
+    if (!/^[\w-]{43}$/.test(correctionCode)) { showAlert("Informe o código de correção recebido no envio."); return; }
     const label0 = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Buscando…"; }
     try {
-      const res = await api("publicFindDejemDelegada", { re: formatRe(re), idEscala: String(idEscala).trim() });
+      const res = await api("publicFindDejemDelegada", { re: formatRe(re), idEscala: String(idEscala).trim(), correctionCode });
       $("pubSuccess").classList.add("hidden");
       $("pubForm").classList.remove("hidden");
+      st.editCode = correctionCode;
+      $("pubCorrCode").value = "";
       loadLaunchIntoForm(res.launch);
       showAlert(`Lançamento encontrado (protocolo ${res.launch.protocolo}). Corrija o que for preciso e clique em "Revisar e enviar correção".`, "info");
     } catch (err) {
@@ -565,10 +556,20 @@
     btn.textContent = "Enviando…";
     try {
       const payload = collectPayload();
+      const identity = JSON.stringify([payload.registro.re,payload.registro.idEscala]);
+      if (!st.editing && st.pendingIdentity !== identity) st.pendingCode = null;
+      if (!st.editing && !st.pendingCode) {
+        st.pendingIdentity = identity;
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        st.pendingCode = btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+      }
+      payload.correctionCode = st.editing ? st.editCode : st.pendingCode;
+      if (st.editing) payload.expectedVersion = Number(st.editing.version) || 1;
       const res = await api("publicSubmitDejemDelegada", payload);
+      st.pendingCode = null;
       closeReview();
       clearDraft();
-      st.lastSent = { re: payload.registro.re, idEscala: payload.registro.idEscala };
+      st.lastSent = { re: payload.registro.re, idEscala: payload.registro.idEscala, code:payload.correctionCode };
       showSuccess(res);
     } catch (err) {
       closeReview();
@@ -590,19 +591,13 @@
     const dd = (k, v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
     $("pubSuccessData").innerHTML =
       dd("Protocolo", l.protocolo || "—") +
+      dd("Código de correção", st.lastSent.code) +
       dd("Companhia", l.company || "—") +
       dd("Atividade", `${l.atividade || ""} · ${l.shift || ""}`) +
       dd("Data de início", dateBr(l.date)) +
       dd("Responsável", `${l.nome || ""} (${l.re || ""})`) +
       dd("ID da escala", l.idEscala || "—") +
-      dd("Planilha", l.driveStatus === "CONCLUIDO" ? "Enviado à planilha diária" : "Salvo no site — envio à planilha pendente");
-    const warn = $("pubSuccessWarn");
-    if (res.driveError) {
-      warn.textContent = `O registro foi salvo no site, mas a integração com a planilha falhou (${res.driveError}). Não é preciso lançar de novo: a administradora pode reenviar pelo sistema.`;
-      warn.classList.remove("hidden");
-    } else {
-      warn.classList.add("hidden");
-    }
+      dd("Status", "Salvo no banco D1");
     st.editing = null;
     $("pubForm").classList.add("hidden");
     $("pubSuccess").classList.remove("hidden");
@@ -701,7 +696,7 @@
       $("pubCorrectIdle").classList.remove("hidden");
     });
     $("pubBtnFind").addEventListener("click", () => findLaunch($("pubCorrRe").value, $("pubCorrEscala").value, $("pubBtnFind")));
-    ["pubCorrRe", "pubCorrEscala"].forEach(id => $(id).addEventListener("keydown", e => {
+    ["pubCorrRe", "pubCorrEscala", "pubCorrCode"].forEach(id => $(id).addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); $("pubBtnFind").click(); }
     }));
     $("pubBtnCancelEdit").addEventListener("click", () => {
@@ -722,17 +717,20 @@
 
     // Sucesso
     $("pubBtnNew").addEventListener("click", () => {
+      st.lastSent = null;
+      $("pubSuccessData").replaceChildren();
       resetForm();
       $("pubSuccess").classList.add("hidden");
       $("pubForm").classList.remove("hidden");
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
     $("pubBtnCorrectThis").addEventListener("click", () => {
-      if (st.lastSent) findLaunch(st.lastSent.re, st.lastSent.idEscala, $("pubBtnCorrectThis"));
+      if (st.lastSent) findLaunch(st.lastSent.re, st.lastSent.idEscala, $("pubBtnCorrectThis"), st.lastSent.code);
     });
   }
 
   window.addEventListener("DOMContentLoaded", () => {
+    try { localStorage.removeItem(LS_DRAFT); } catch {}
     if (!$("publicScreen")) return;
     $("pubCompany").insertAdjacentHTML("beforeend",
       COMPANHIAS.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join(""));
