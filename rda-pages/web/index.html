@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RDA - 2ª CIA | 1º BPTran</title>
+  <link rel="stylesheet" href="styles.css?v=d1-4" />
+</head>
+<body>
+
+  <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
+  <section id="authScreen" class="auth-screen">
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon brand-icon-dark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="authUnitTitle">RDA · 2ª CIA</h1>
+          <p id="authUnitSub">1º BPTRAN · TRÂNSITO</p>
+        </div>
+      </div>
+
+      <div id="authAlert" class="auth-alert hidden"></div>
+
+      <!-- FORMULÁRIO LOGIN -->
+      <form id="loginForm">
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label class="field-label" for="loginRe">Identificação funcional (RE)</label>
+          <input id="loginRe" class="input" type="text" autocomplete="username" placeholder="Ex.: 000000-0" required />
+        </div>
+        <div class="field-group" style="margin-bottom: 16px;">
+          <label class="field-label" for="loginPass">Senha</label>
+          <input id="loginPass" class="input" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
+        </div>
+        <button id="btnLogin" class="btn btn-primary" type="submit" style="width:100%;">Entrar no sistema</button>
+
+        <!-- ACESSO SEM LOGIN — DELEGADA / DEJEM -->
+        <div class="auth-divider"><span>OU</span></div>
+        <a id="btnPublicAccess" class="btn btn-black" href="#dejem" style="width:100%;">Delegada/Dejem — acesso sem login</a>
+        <p class="auth-public-hint">Preencha somente os resultados da Delegada/Dejem.</p>
+
+        <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnShowReset">Esqueci minha senha</button>
+        </div>
+      </form>
+
+      <div id="resetForm" class="hidden">
+        <p class="auth-subtitle">Solicite à administração uma senha temporária pelos canais institucionais. A senha expira em 48 horas e deve ser alterada ao entrar.</p>
+        <button type="button" class="text-btn" id="btnBackFromReset">Voltar para o login</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ============================================================
+       ACESSO SEM LOGIN — DELEGADA / DEJEM (publico.js)
+       ============================================================ -->
+  <section id="publicScreen" class="pub-screen hidden" aria-labelledby="pubTitle">
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <div class="pub-wrap">
+      <div class="pub-top">
+        <div>
+          <div class="pub-eyebrow">ACESSO SEM LOGIN</div>
+          <h1 id="pubTitle" class="pub-title">Delegada/Dejem</h1>
+          <p class="pub-sub">Informe os dados e resultados deste serviço.</p>
+        </div>
+        <a class="text-btn pub-back" href="#" id="pubBackToLogin">← Voltar ao login</a>
+      </div>
+
+      <div id="pubAlert" class="auth-alert hidden" role="alert"></div>
+
+      <!-- TELA DE SUCESSO -->
+      <div id="pubSuccess" class="pub-card pub-success hidden">
+        <div class="pub-success-icon" aria-hidden="true">✓</div>
+        <h2 id="pubSuccessTitle">Lançamento registrado</h2>
+        <p id="pubSuccessText" class="pub-sub"></p>
+        <p id="pubCodeHelp" class="pub-sub">Guarde o código de correção em local seguro. Ele vale por até 48 horas, dentro do prazo de lançamento.</p>
+        <dl id="pubSuccessData" class="pub-success-data"></dl>
+        <p class="pub-hint">Para corrigir depois, use <strong>Corrigir meu lançamento</strong> com seu RE, o ID da escala e o código exibido acima.</p>
+        <div class="pub-success-actions">
+          <button type="button" class="btn btn-secondary" id="pubBtnCorrectThis">Corrigir este lançamento</button>
+          <button type="button" class="btn btn-primary" id="pubBtnNew">Novo lançamento</button>
+        </div>
+      </div>
+
+      <form id="pubForm" novalidate>
+        <!-- CORRIGIR -->
+        <div class="pub-card">
+          <div id="pubCorrectIdle">
+            <button type="button" class="btn btn-secondary" id="pubBtnOpenCorrect">Corrigir meu lançamento</button>
+            <p class="pub-hint">Informe o RE, o ID da escala e o código recebido no envio.</p>
+          </div>
+          <div id="pubCorrectBox" class="hidden">
+            <div class="pub-grid pub-grid-correct">
+              <div class="field-group">
+                <label class="field-label" for="pubCorrRe">Identificação funcional</label>
+                <input id="pubCorrRe" class="input" type="text" placeholder="Ex.: 123456-7" autocomplete="off" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pubCorrEscala">ID da escala</label>
+                <input id="pubCorrEscala" class="input" type="text" autocomplete="off" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pubCorrCode">Código de correção</label>
+                <input id="pubCorrCode" class="input" type="text" maxlength="43" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="pub-correct-actions">
+                <button type="button" class="btn btn-dark" id="pubBtnFind">Buscar lançamento</button>
+                <button type="button" class="text-btn" id="pubBtnCloseCorrect">Cancelar</button>
+              </div>
+            </div>
+          </div>
+          <div id="pubEditingBanner" class="pub-editing hidden">
+            <div>
+              <strong>Corrigindo lançamento</strong>
+              <span id="pubEditingText"></span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="pubBtnCancelEdit">Cancelar correção</button>
+          </div>
+        </div>
+
+        <!-- ATIVIDADE -->
+        <div class="pub-card pub-card-accent" id="pubActivityCard">
+          <h2 class="pub-activity-title">ATIVIDADE <span class="req">*</span></h2>
+          <p class="pub-activity-sub">Selecione a companhia e a atividade antes de preencher os resultados.</p>
+          <div class="field-group pub-company-field">
+            <label class="field-label" for="pubCompany">Companhia <span class="req">*</span></label>
+            <select id="pubCompany" class="input">
+              <option value="">Selecione a companhia</option>
+            </select>
+          </div>
+          <div class="pub-activity-toggle" role="radiogroup" aria-label="Atividade">
+            <label class="pub-activity-opt">
+              <input type="radio" name="pubAtividade" value="DEJEM" />
+              <span class="pub-radio" aria-hidden="true"></span>
+              <span>DEJEM</span>
+            </label>
+            <label class="pub-activity-opt">
+              <input type="radio" name="pubAtividade" value="DELEGADA" />
+              <span class="pub-radio" aria-hidden="true"></span>
+              <span>DELEGADA</span>
+            </label>
+          </div>
+          <p id="pubActivityStatus" class="pub-hint">Nenhuma atividade selecionada.</p>
+        </div>
+
+        <!-- 01 RESPONSÁVEL E DADOS DO SERVIÇO -->
+        <div class="pub-card">
+          <div class="pub-step-head">
+            <span class="pub-step-num">01</span>
+            <h2>Responsável e dados do serviço</h2>
+          </div>
+          <div class="pub-grid">
+            <div class="field-group">
+              <label class="field-label" for="pubNome">Nome completo do responsável <span class="req">*</span></label>
+              <input id="pubNome" class="input" type="text" autocomplete="name" style="text-transform:uppercase;" maxlength="120" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pubRe">Identificação funcional <span class="req">*</span></label>
+              <input id="pubRe" class="input" type="text" placeholder="Ex.: 123456-7" autocomplete="off" maxlength="12" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pubEscala">ID da escala <span class="req">*</span></label>
+              <input id="pubEscala" class="input" type="text" autocomplete="off" maxlength="40" />
+              <span class="pub-field-note">Use o ID da sua escala de serviço.</span>
+            </div>
+            <div class="pub-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="pubDate">Data de início do serviço <span class="req">*</span></label>
+                <input id="pubDate" class="input" type="date" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pubShift">Turno do serviço <span class="req">*</span></label>
+                <select id="pubShift" class="input">
+                  <option value="">Selecione o turno</option>
+                  <option value="Matutino">Matutino</option>
+                  <option value="Vespertino">Vespertino</option>
+                  <option value="Noturno">Noturno</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pubPelotao">Equipe / pelotão</label>
+              <input id="pubPelotao" class="input" type="text" maxlength="80" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pubLocation">Local / endereço <span class="req">*</span></label>
+              <input id="pubLocation" class="input" type="text" placeholder="Informe o endereço da operação" maxlength="200" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pubArea">Batalhão de área / CPA</label>
+              <input id="pubArea" class="input" type="text" maxlength="200" />
+            </div>
+            <div class="pub-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="pubStart">Horário inicial <span class="req">*</span></label>
+                <input id="pubStart" class="input" type="time" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pubEnd">Horário final <span class="req">*</span></label>
+                <input id="pubEnd" class="input" type="time" />
+              </div>
+            </div>
+          </div>
+          <p class="pub-hint" style="margin-top:12px;">Informe a data em que o serviço começou: hoje ou ontem. Datas anteriores devem ser lançadas por uma administradora. A identificação é declarada pelo responsável. Registre o serviço uma única vez.</p>
+          <div class="pub-info">
+            <strong id="pubDateInfo">DATA DO INÍCIO: —</strong>
+            <span>Use sempre o dia em que o serviço começou, mesmo que o preenchimento seja feito após o término.</span>
+          </div>
+        </div>
+
+        <!-- 02 RESULTADOS -->
+        <div class="pub-card">
+          <div class="pub-results-head">
+            <div class="pub-step-head">
+              <span class="pub-step-num">02</span>
+              <h2 id="pubResultsTitle">Resultados do RDA da equipe Dejem</h2>
+            </div>
+            <div class="pub-routing" id="pubRoutingText"></div>
+          </div>
+          <p class="pub-hint" style="margin:14px 0 10px;">Os campos de resultado são opcionais — deixe em branco quando não houver (vale 0). Preencha apenas o que ocorreu neste serviço.</p>
+          <div id="pubSections"></div>
+          <div class="pub-totals" id="pubTotals"></div>
+        </div>
+
+        <!-- BO -->
+        <div class="pub-card">
+          <h2 class="pub-card-title">Registros de BO</h2>
+          <div id="pubBoList"></div>
+          <button type="button" class="btn btn-secondary" id="pubBtnAddBo">Adicionar registro de BO</button>
+        </div>
+
+        <!-- OBSERVAÇÕES -->
+        <div class="pub-card">
+          <label class="field-label" for="pubNotes">Observações</label>
+          <textarea id="pubNotes" class="input pub-textarea" rows="3" maxlength="2000"></textarea>
+        </div>
+
+        <div class="pub-submit-bar">
+          <span class="pub-hint">Revise os dados do serviço antes de enviar.</span>
+          <button type="submit" class="btn btn-primary" id="pubBtnReview">Revisar e enviar</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- MODAL REVISÃO -->
+    <div id="pubReviewModal" class="pub-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pubReviewTitle">
+      <div class="pub-modal-card">
+        <div class="pub-modal-head">
+          <h2 id="pubReviewTitle">Revise antes de enviar</h2>
+          <button type="button" class="pub-modal-close" id="pubReviewClose" aria-label="Fechar">×</button>
+        </div>
+        <div id="pubReviewBody" class="pub-modal-body"></div>
+        <div class="pub-modal-foot">
+          <button type="button" class="btn btn-secondary" id="pubReviewBack">Voltar e editar</button>
+          <button type="button" class="btn btn-primary" id="pubReviewConfirm">Confirmar e enviar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- APLICAÇÃO LOGADA -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- CABEÇALHO INSTITUCIONAL -->
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Abrir menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="7" height="5" rx="1.5"/>
+            <rect x="14" y="15" width="7" height="5" rx="1.5"/>
+            <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
+          </svg>
+        </div>
+        <div class="topbar-brand-text">
+          <div class="topbar-title-row">
+            <strong>RDA</strong>
+            <span>RELATÓRIO DIÁRIO DE ATIVIDADES | 2ª CIA</span>
+          </div>
+          <div class="topbar-sub">TRÂNSITO · 1º BPTRAN</div>
+        </div>
+      </div>
+
+      <aside id="sidebar" class="sidebar"><nav class="sidebar-nav" id="sidebarNav">
+          <button class="nav-item admin-only active" data-view="resumo-mensal" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Resumo mensal
+          </button>
+          <button class="nav-item admin-only" data-view="resumo-geral" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            Resumo geral
+          </button>
+          <button class="nav-item" data-view="novo-lancamento" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo lançamento
+          </button>
+          <button class="nav-item" data-view="lancamentos" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Lançamentos
+          </button>
+          <button class="nav-item admin-only" data-view="policiais" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Policiais
+          </button>
+          <button class="nav-item admin-only" data-view="auditoria" type="button">Auditoria</button>
+          <button class="nav-item admin-only" data-view="planilhas" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            Planilhas
+          </button>
+        </nav></aside>
+      <div class="topbar-center">
+        <div class="month-picker-box">
+          <span class="month-picker-label">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            Mês e ano
+          </span>
+          <input id="globalMonthPicker" class="month-picker-input" type="month" />
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="userProfileBtn" class="user-pill" type="button" title="Meu cadastro" style="background:transparent;border:none;">
+          <div id="userAvatar" class="user-avatar">P</div>
+          <div class="user-meta">
+            <strong id="userDisplayName">Usuário</strong>
+            <span id="userDisplaySub">—</span>
+          </div>
+        </button>
+        <button id="btnOwnPassword" class="btn btn-secondary" type="button">Alterar senha</button>
+        <button id="btnLogout" class="icon-logout-btn" type="button" title="Sair">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell-body">
+      <!-- SIDEBAR -->
+
+
+      <!-- CONTEÚDO PRINCIPAL -->
+      <main class="main-content">
+
+        <!-- VIEW 1: RESUMO MENSAL -->
+        <section id="view-resumo-mensal" class="view-panel">
+<div class="rda-hero"><div class="rda-hero-copy"><svg viewBox="0 0 24 24" width="58" height="58" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m8 10 1 1 2-2m2 1h3m-8 5 1 1 2-2m2 1h3"/></svg><div class="hero-rule"></div><strong>RDA</strong><span>Relatório Diário<br>de Atividades</span></div></div>
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ACOMPANHAMENTO DA COMPANHIA</div>
+              <h2 class="page-title">Resumo mensal</h2>
+              <p class="page-sub" id="rmSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnExportDay" class="btn btn-secondary" type="button">Exportar resumo do dia</button>
+              <button class="btn btn-primary" type="button" data-go-new>+ Novo lançamento</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="rmFilterCompany">Companhia</label>
+              <select id="rmFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterTeam">Equipe</label>
+              <select id="rmFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterActivity">Atividade</label>
+              <select id="rmFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rmFilterDate">Data</label>
+              <input id="rmFilterDate" class="input" type="date" />
+            </div>
+            <button id="rmClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <h2 class="dashboard-heading">Painel de controle</h2><div class="kpi-grid kpi-grid-2 rda-kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Autuações</span></div>
+              <div class="kpi-value" id="kpiAutuacoes">0</div>
+              <div class="kpi-foot">DETRAN, DSV, AIIPPP e outras</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>Ocorrências atendidas</span></div>
+              <div class="kpi-value" id="kpiOcorrencias">0</div>
+              <div class="kpi-foot">Resultados informados pelas equipes</div>
+            </div>
+<div class="kpi-card "><div class="kpi-head"><span>Lançamentos</span></div><div class="kpi-value" data-mirror="statLancamentos">—</div></div><div class="kpi-card "><div class="kpi-head"><span>Dias com registros</span></div><div class="kpi-value" data-mirror="statDias">—</div></div><div class="kpi-card kpi-green"><div class="kpi-head"><span>Empregos de efetivo</span></div><div class="kpi-value" data-mirror="statEfetivo">—</div></div><div class="kpi-card kpi-green"><div class="kpi-head"><span>Empregos de viaturas</span></div><div class="kpi-value" data-mirror="statViaturas">—</div></div>
+          </div>
+
+          <div class="dash-split">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div>
+                    <h3>Autuações por dia</h3>
+                    <p>Totais registrados no filtro atual</p>
+                  </div>
+                </div>
+                <span class="pill-badge" id="chartDaysPill">30 dias</span>
+              </div>
+              <div id="dailyChart" class="chart-wrap"></div>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div><h3>Emprego e participação</h3></div>
+                </div>
+              </div>
+              <div class="stat-list">
+                <div class="stat-row"><span>Lançamentos</span><strong id="statLancamentos">0</strong></div>
+                <div class="stat-row"><span>Dias com registros</span><strong id="statDias">0 / 30</strong></div>
+                <div class="stat-row"><span>Empregos de efetivo</span><strong id="statEfetivo">0</strong></div>
+                <div class="stat-row"><span>Empregos de viaturas</span><strong id="statViaturas">0</strong></div>
+              </div>
+              <p class="stat-note">Efetivo e viaturas são somas de empregos informados. Uma pessoa ou viatura pode aparecer em mais de um serviço.</p>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-accent-title">
+                <div class="card-accent-left">
+                  <div class="accent-bar"></div>
+                  <div>
+                    <h3>Resumo operacional</h3>
+                    <p>Totais do filtro atual (mês, companhia, equipe, data e atividade)</p>
+                  </div>
+                </div>
+              </div>
+              <div class="ro-grid">
+                <div class="ro-item"><span>Drogas apreendidas</span><strong id="roDrogas">0 kg</strong></div>
+                <div class="ro-item"><span>Autuações estaduais</span><strong id="roAutEstaduais">0</strong></div>
+                <div class="ro-item"><span>Veículos removidos</span><strong id="roVeicRem">0</strong></div>
+                <div class="ro-item"><span>Autuações municipais</span><strong id="roAutMunicipais">0</strong></div>
+                <div class="ro-item"><span>Motocicletas removidas</span><strong id="roMotosRem">0</strong></div>
+                <div class="ro-item"><span>Armas apreendidas</span><strong id="roArmas">0</strong></div>
+                <div class="ro-item"><span>Caminhões removidos</span><strong id="roCaminhoesRem">0</strong></div>
+                <div class="ro-item"><span>Nº de procurados recapturados</span><strong id="roProcurados">0</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:18px;">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Últimos lançamentos</h3>
+                  <p>Responsável identificado em cada envio</p>
+                </div>
+              </div>
+              <button id="btnViewAllLancamentos" class="link-action" type="button">Ver todos &gt;</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="rmRecentBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: RESUMO GERAL -->
+        <section id="view-resumo-geral" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">2ª CIA · 1º BPTRAN</div>
+              <h2 class="page-title">Resumo geral das atividades</h2>
+              <p class="page-sub" id="rgSubtitle">—</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div class="filter-bar two-col">
+            <div class="field-group">
+              <label class="field-label" for="rgFilterCompany">Companhia</label>
+              <select id="rgFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterTeam">Equipe</label>
+              <select id="rgFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterActivity">Atividade</label>
+              <select id="rgFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rgFilterDate">Data</label>
+              <input id="rgFilterDate" class="input" type="date" />
+            </div>
+            <button id="rgClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Todas as atividades</h3>
+                  <p>Deixe a data vazia para consultar o mês inteiro. Clique em uma atividade abaixo para conferir seus indicadores.</p>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Atividade</th>
+                    <th>Lançamentos</th>
+                    <th>Autuações</th>
+                    <th>Veículos fiscalizados</th>
+                    <th>Ocorrências atendidas</th>
+                    <th>Veículos removidos</th>
+                  </tr>
+                </thead>
+                <tbody id="rgSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="rgActivityCards" class="activity-cards-list"></div>
+        </section>
+
+        <!-- VIEW 3: NOVO LANÇAMENTO / EDIÇÃO -->
+        <section id="view-novo-lancamento" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow" id="nlEyebrow">REGISTRO DA EQUIPE</div>
+              <h2 class="page-title" id="nlTitle">Novo lançamento</h2>
+              <p class="page-sub" id="nlSub">Informe apenas os resultados deste serviço.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnCancelEdit" class="btn btn-secondary hidden" type="button">Cancelar edição</button>
+            </div>
+          </div>
+
+          <div class="identity-banner">
+            <div class="identity-banner-left">
+              <div class="identity-shield" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <polyline points="9 12 11 14 15 10"/>
+                </svg>
+              </div>
+              <div>
+                <strong id="bannerUserName">Você está lançando como —</strong>
+                <span id="bannerUserSub">Identificação —</span>
+              </div>
+            </div>
+            <button id="btnSwitchUser" class="link-action" type="button">Trocar usuário</button>
+          </div>
+
+          <form id="launchForm">
+            <!-- 01 DADOS DO SERVIÇO -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">01</span>
+                  <h3>Dados do serviço</h3>
+                </div>
+              </div>
+              <p class="page-sub" style="margin-bottom:14px;">Informe a data em que o serviço começou, mesmo quando terminou no dia seguinte.</p>
+
+              <div class="form-grid-4">
+                <div class="field-group">
+                  <label class="field-label" for="fCompany">Companhia <span class="req-star">*</span></label>
+                  <select id="fCompany" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fDate">Data de início do serviço <span class="req-star">*</span></label>
+                  <input id="fDate" class="input" type="date" required />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fTeam">Equipe / pelotão do serviço <span class="req-star">*</span></label>
+                  <select id="fTeam" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fShift">Turno do serviço <span class="req-star">*</span></label>
+                  <select id="fShift" class="select" required></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fOperation">Tipo de atividade <span class="req-star">*</span></label>
+                  <select id="fOperation" class="select" required></select>
+                </div>
+              </div>
+
+              <div class="form-grid-3" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fStartTime">Horário inicial <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fStartTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fEndTime">Horário final <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fEndTime" class="input" type="time" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="fLocation">Local / endereço <span class="req-star hidden" data-req-loc>*</span></label>
+                  <input id="fLocation" class="input" type="text" placeholder="Ex.: Rua / Av. (vai para o cabeçalho ENDEREÇO)" />
+                </div>
+              </div>
+
+              <div class="form-grid-2" style="margin-top:12px;">
+                <div class="field-group">
+                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star hidden" data-req-op>*</span></label>
+                  <input id="fArea" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia ou 4º BPM/M" />
+                </div>
+                <div id="osNumberWrap" class="field-group hidden">
+                  <label class="field-label" for="fOsNumber">Número da Ordem de Serviço <span class="req-star">*</span></label>
+                  <input id="fOsNumber" class="input" type="text" placeholder="Ex.: 615/03/26" />
+                </div>
+              </div>
+
+              <div id="routingHint" class="auth-alert info hidden" style="margin-top:12px;margin-bottom:0;">
+                Lançamento RDA para equipe DEJEM/DELEGADA. Preencha os indicadores exibidos abaixo.
+              </div>
+            </div>
+
+            <!-- 02 RESULTADOS DA ATIVIDADE -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">02</span>
+                  <h3>Resultados da atividade</h3>
+                </div>
+                <span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
+              </div>
+
+              <div class="search-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input id="metricSearch" class="input" type="text" placeholder="Buscar indicador: autuação, veículo, etilômetro..." />
+              </div>
+
+              <p class="page-sub" id="metricHelperText" style="margin-bottom:10px;">
+                Todos os indicadores são opcionais: preencha apenas o que tiver resultado — campo vazio é tratado como zero. Totais são calculados automaticamente.
+              </p>
+
+              <div id="metricSectionsWrap"></div>
+            </div>
+
+            <!-- 03 OCORRÊNCIAS E BOS -->
+            <div class="card">
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">03</span>
+                  <h3>Ocorrências, BOs / BOPMs e observações</h3>
+                </div>
+                <button id="btnAddBo" class="btn btn-secondary btn-sm hidden" type="button">+ Adicionar BO / BOPM</button>
+              </div>
+
+              <div id="boListWrap"></div>
+
+              <div class="field-group" style="margin-top:10px;">
+                <label class="field-label" for="fNotes">Observações e detalhes relevantes</label>
+                <textarea id="fNotes" class="textarea" placeholder="Descreva observações, prefixo do guincho/pátio ou detalhes das ocorrências..."></textarea>
+              </div>
+
+              <div class="submit-bar">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnClearDraft" class="btn btn-secondary" type="button">Limpar campos</button>
+                  <button id="btnCopyWhats" class="btn btn-secondary" type="button">Copiar texto (WhatsApp)</button>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnSubmitLaunch" class="btn btn-primary" type="submit">Salvar lançamento</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- VIEW 4: LANÇAMENTOS -->
+        <section id="view-lancamentos" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">RASTREABILIDADE</div>
+              <h2 class="page-title">Lançamentos</h2>
+              <p class="page-sub">Consulte os resultados e quem realizou cada envio.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field-group">
+              <label class="field-label" for="lcFilterCompany">Companhia</label>
+              <select id="lcFilterCompany" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterTeam">Equipe</label>
+              <select id="lcFilterTeam" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterActivity">Atividade</label>
+              <select id="lcFilterActivity" class="select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="lcFilterDate">Data</label>
+              <input id="lcFilterDate" class="input" type="date" />
+            </div>
+            <button id="lcClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
+          </div>
+
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input id="lcSearch" class="input" type="text" placeholder="Buscar nome, identificação, equipe ou local" />
+          </div>
+
+          <label class="checkbox-inline">
+            <input id="lcShowDeleted" type="checkbox" />
+            <span id="lcDeletedLabel">Mostrar lançamentos excluídos (0)</span>
+          </label>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div><h3 id="lcCountTitle">0 lançamentos encontrados</h3></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnDeleteSelectedLaunches" class="btn btn-danger hidden" type="button">Excluir selecionados (0)</button>
+                <span class="pill-badge" id="lcMonthPill">—</span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;"><input id="lcSelectAll" type="checkbox" title="Selecionar todos" /></th>
+                    <th>Data / atividade</th>
+                    <th>Equipe</th>
+                    <th>Responsável</th>
+                    <th>Autuações</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="lcTableBody"></tbody>
+              </table>
+              <div class="rda-pagination" aria-label="Paginação dos lançamentos">
+                <button id="lcPrev" type="button" class="btn btn-secondary" disabled>Anterior</button>
+                <span id="lcPageLabel" aria-live="polite"></span>
+                <button id="lcNext" type="button" class="btn btn-secondary" disabled>Próxima</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: POLICIAIS (ADMIN) -->
+        <section id="view-policiais" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">ADMINISTRAÇÃO</div>
+              <h2 class="page-title">Policiais cadastrados</h2>
+              <p class="page-sub">Acesso individual, vinculado à equipe.</p>
+            </div>
+            <div class="page-actions">
+              <button id="btnOpenNewOfficer" class="btn btn-primary" type="button">+ Cadastrar policial</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="officerSearch" class="input" type="text" placeholder="Digite o nome ou identificação do policial..." />
+            </div>
+
+            <div class="form-grid-2">
+              <div><label class="field-label" for="officerCompany">Companhia</label><select id="officerCompany" class="select"></select></div>
+              <div><label class="field-label" for="officerTeam">Equipe</label><select id="officerTeam" class="select"></select></div>
+            </div>
+            <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Policial</th>
+                    <th>Identificação</th>
+                    <th>Equipe</th>
+                    <th>E-mail</th>
+                    <th>Acesso</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="officersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: PLANILHAS DIÁRIAS -->
+        <section id="view-auditoria" class="view-panel hidden">
+          <div class="panel">
+            <h2>Auditoria</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Data e hora</th><th>RE</th><th>Ação</th><th>Registro ou período</th></tr></thead>
+                <tbody id="auditBody"></tbody>
+              </table>
+            </div>
+            <div class="rda-pagination">
+              <button id="auditFirst" type="button" class="btn btn-secondary">Mais recentes</button>
+              <button id="auditNext" type="button" class="btn btn-secondary">Mais antigos</button>
+            </div>
+          </div>
+        </section>
+        <section id="view-planilhas" class="view-panel hidden">
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">EXPORTAÇÕES DO BANCO DE TESTES</div>
+              <h2 class="page-title">Planilhas diárias</h2>
+              <p class="page-sub">Baixe os lançamentos por dia ou mês em Excel ou CSV.</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+            </div>
+          </div>
+
+          <div id="adminSheetConfigCard2" class="card admin-only">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Exportar registros do mês</h3>
+                  <p>Os arquivos são gerados no momento do download.</p>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnDownloadMonthly" class="btn btn-primary" type="button">Baixar mensal (.xlsx)</button>
+                <button id="btnExportMonthCsv" class="btn btn-secondary" type="button">Baixar dados do mês (CSV)</button>
+              </div>
+            </div>
+            <p class="page-sub" id="monthlyStatus">A planilha mensal compilada ainda não foi gerada para este mês.</p>
+            <p class="page-sub">Mês selecionado: <strong id="cfgMonthLabel">—</strong>. O Excel usa os modelos do RDA. O mensal reúne todas as companhias por dia e soma os indicadores na aba Total. O CSV contém uma linha por lançamento. O filtro de companhia abaixo vale para as planilhas diárias.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-accent-title">
+              <div class="card-accent-left">
+                <div class="accent-bar"></div>
+                <div>
+                  <h3>Planilhas por dia do mês</h3>
+                  <p>Escolha uma companhia e baixe os lançamentos do dia selecionado.</p>
+                </div>
+              </div>
+              <div class="field-group" style="min-width:180px;">
+                <label class="field-label" for="selDailyCompany">Companhia</label>
+                <select id="selDailyCompany" class="select"></select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Planilha diária</th>
+                    <th>Lançamentos no dia</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="dailySheetsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+    <footer class="institutional-footer"><span>RDA · 2ª CiaPTran · 1º BPTran · PMESP</span><div class="sidebar-footer">
+          <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
+          <div style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
+        </div></footer>
+  </div>
+
+  <!-- MODAL: CADASTRAR / EDITAR POLICIAL -->
+  <div id="officerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="officerModalTitle">Cadastrar policial</h3>
+          <p id="officerModalSub">Crie uma identificação individual e uma senha temporária.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="officerModal">&times;</button>
+      </div>
+      <form id="officerForm">
+        <input id="ofId" type="hidden" />
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofName">Nome completo</label>
+          <input id="ofName" class="input" type="text" style="text-transform:uppercase;" required />
+        </div>
+        <div class="form-grid-2">
+          <div><label class="field-label" for="ofWarName">Nome de guerra</label><input class="input" id="ofWarName" maxlength="80" /></div>
+          <div><label class="field-label" for="ofRank">Posto ou graduação</label><input class="input" id="ofRank" maxlength="80" /></div>
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofRe">Identificação funcional</label>
+          <input id="ofRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofEmail">E-mail para recuperação <span class="req-star">*</span></label>
+          <input id="ofEmail" class="input" type="email" pattern="^[^\s@]+@policiamilitar\.sp\.gov\.br$" title="Utilize o e-mail institucional @policiamilitar.sp.gov.br" placeholder="usuario@policiamilitar.sp.gov.br" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofCompany">Companhia</label>
+          <select id="ofCompany" class="select"></select>
+        </div>
+        <div class="form-grid-2" style="margin-bottom:12px;">
+          <div class="field-group">
+            <label class="field-label" for="ofTeam">Equipe</label>
+            <select id="ofTeam" class="select" required></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ofRole">Perfil</label>
+            <select id="ofRole" class="select">
+              <option value="Policial">Policial</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+          </div>
+        </div>
+        <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="ofPass">Senha temporária (mínimo de 15 caracteres)</label>
+          <input id="ofPass" class="input" type="password" minlength="15" />
+        </div>
+        <button id="ofSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;">Cadastrar policial</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: REDEFINIR SENHA (ADMIN) -->
+  <div id="resetAdminModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>Redefinir senha</h3>
+          <p id="resetAdminSub">Defina uma nova senha temporária para o policial.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="resetAdminModal">&times;</button>
+      </div>
+      <form id="resetAdminForm">
+        <input id="raUserId" type="hidden" />
+        <div class="field-group" style="margin-bottom:14px;">
+          <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 15 caracteres)</label>
+          <input id="raNewPass" class="input" type="password" minlength="15" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar senha temporária</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TROCAR SENHA OBRIGATÓRIA / PERFIL -->
+  <div id="changePassModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="cpTitle">Alterar minha senha</h3>
+          <p id="cpSub">Escolha uma senha pessoal com pelo menos 15 caracteres.</p>
+        </div>
+        <button id="cpCloseBtn" class="modal-close" type="button" data-close-modal="changePassModal">&times;</button>
+      </div>
+      <form id="changePassForm">
+        <div id="cpCurrentWrap" class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpCurrent">Senha atual</label>
+          <input id="cpCurrent" class="input" type="password" />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="cpNew">Nova senha (mínimo 15 caracteres)</label>
+          <input id="cpNew" class="input" type="password" minlength="15" required />
+        </div>
+        <div class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="cpConfirm">Confirmar nova senha</label>
+          <input id="cpConfirm" class="input" type="password" minlength="15" required />
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Salvar nova senha</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALHES DO LANÇAMENTO -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="detailTitle">Detalhes do lançamento</h3>
+          <p id="detailSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal="detailModal">&times;</button>
+      </div>
+      <div id="detailBody"></div>
+      <div class="modal-actions" id="detailActions"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="config.js?v=d1-2"></script>
+  <script src="schema.js?v=d1-2"></script>
+  <script src="app.js?v=d1-escala"></script>
+  <script src="publico.js?v=d1-escala"></script>
+<script src="visual.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+RDA — Cloudflare Pages e D1
+
+Comece pelo README.md. Ele reúne as instruções de instalação, implantação,
+criação do primeiro administrador, backup, testes e migração futura.
+
+Prévia isolada: https://rda-d1.rda-d1-validacao.pages.dev/
+Use exclusivamente dados fictícios na prévia.
+
+A edição entregue está na branch local rda-d1. A publicação oficial e a
+importação do histórico exigem autorização da unidade.

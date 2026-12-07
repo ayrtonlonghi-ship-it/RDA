@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"build":"node build.mjs","dev":"wrangler pages dev --ip 127.0.0.1 --port 8791","test":"node tests/run.mjs","test:escala":"node build.mjs && node --test tests/scale.test.mjs"},"devDependencies":{"miniflare":"5.20261203.0-beta","playwright-core":"1.65.2","wrangler":"4.171.1"}}

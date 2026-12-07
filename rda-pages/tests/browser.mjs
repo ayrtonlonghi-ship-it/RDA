@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {mkdir,readFile} from 'node:fs/promises';
+import {chromium} from 'playwright-core';
+
+const [url, credentials] = process.argv.slice(2);
+if (!url || !credentials) throw new Error('Informe URL do laboratório e arquivo privado de credenciais.');
+const {re,password} = JSON.parse(await readFile(credentials,'utf8'));
+const chrome = ['C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path => existsSync(path));
+const browser = await chromium.launch({executablePath:process.env.RDA_BROWSER || chrome,headless:true});
+const failures = [];
+await mkdir('test-results',{recursive:true});
+try {
+  for (const [width,height] of [[1366,768],[1024,768],[768,1024],[390,844]]) {
+    const page = await browser.newPage({viewport:{width,height},acceptDownloads:true});
+    page.on('pageerror',err => failures.push(err.message));
+    await page.goto(url);
+    page.setDefaultTimeout(12000);
+    await page.locator('#loginForm').waitFor();
+    await page.locator('#btnShowReset').click();
+    await page.getByText(/Senha temporária pelos canais institucionais/i).waitFor();
+    await page.locator('#btnBackFromReset').click();
+    await page.locator('#btnPublicAccess').click();
+    await page.locator('#pubForm').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Formulário público em '+width);
+    if (width === 390) {
+      await page.locator('#pubCompany').selectOption('2ª Cia');
+      await page.locator('label.pub-activity-opt').filter({hasText:'DEJEM'}).click();
+      await page.locator('#pubNome').fill('PESSOA FICTÍCIA');
+      await page.locator('#pubRe').fill('900991-0');
+      await page.locator('#pubEscala').fill('TESTE-'+randomBytes(4).toString('hex'));
+      await page.locator('#pubShift').selectOption('Matutino');
+      await page.locator('#pubLocation').fill('LOCAL FICTÍCIO');
+      await page.locator('#pubStart').fill('08:00');
+      await page.locator('#pubEnd').fill('12:00');
+      await page.locator('#pubBtnReview').click();
+      await page.locator('#pubReviewConfirm').click();
+      await page.locator('#pubSuccess').waitFor();
+      assert.match(await page.locator('#pubSuccessData dd').nth(1).innerText(),/^[\w-]{43}$/);
+      await page.locator('#pubBtnCorrectThis').click();
+      await page.locator('#pubEditingBanner').waitFor();
+      await page.locator('#pubNotes').fill('CORREÇÃO FICTÍCIA');
+      await page.locator('#pubBtnReview').click();
+      await page.locator('#pubReviewConfirm').click();
+      await page.locator('#pubSuccessTitle').getByText('Correção registrada').waitFor();
+    }
+    await page.locator('#pubBackToLogin').click();
+    await page.locator('#loginForm').waitFor();
+    const issue = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
+    assert.ok(issue <= 1, 'Tela de entrada em '+width+': '+issue);
+    if (width === 1366 || width === 390) {
+      await page.locator('#loginRe').fill(re);
+      await page.locator('#loginPass').fill(password);
+      const summary = page.waitForResponse(response => response.request().postData()?.includes('"getLaunchSummary"') && response.ok());
+      await page.locator('#btnLogin').click();
+      await summary;
+      await page.locator('#view-resumo-mensal').waitFor();
+      await page.locator('#rmRecentBody tr').first().waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
+      if (overflow > 1) {
+        console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => [e,e.getBoundingClientRect()])
+          .filter(([e,r]) => r.right > innerWidth+1 && r.width > 0 && !e.closest('.table-wrap')).slice(0,30)
+          .map(([e,r]) => [e.tagName,e.id,e.className?.baseVal || e.className,Math.round(r.right)])));
+        await page.screenshot({path:'test-results/overflow-'+width+'.png'});
+      }
+      assert.ok(overflow <= 1, 'Resumo em '+width+': '+overflow);
+      if (width === 390) {
+        if (!await page.locator('[data-view="lancamentos"]').isVisible()) await page.locator('#mobileMenuBtn').click();
+      }
+      await page.locator('[data-view="lancamentos"]').click();
+      await page.locator('#lcPageLabel').getByText('Página 1').waitFor();
+      if (width === 390 && !await page.locator('[data-view="policiais"]').isVisible()) await page.locator('#mobileMenuBtn').click();
+      await page.locator('[data-view="policiais"]').click();
+      await page.locator('#btnOpenNewOfficer').waitFor();
+      await page.locator('#btnOpenNewOfficer').click();
+      await page.locator('#ofRank').waitFor();
+      await page.locator('#officerModal [data-close-modal]').click();
+      if (width === 390 && !await page.locator('[data-view="auditoria"]').isVisible()) await page.locator('#mobileMenuBtn').click();
+      await page.locator('[data-view="auditoria"]').click();
+      await page.locator('#auditBody tr').first().waitFor();
+      await page.screenshot({path:'test-results/painel-'+width+'.png'});
+      if (width === 1366) {
+        await page.locator('[data-view="planilhas"]').click();
+        const downloaded = page.waitForEvent('download',{timeout:20000});
+        await page.locator('#btnDownloadMonthly').click();
+        const file = await downloaded;
+        assert.match(file.suggestedFilename(),/\.xlsx$/);
+        await file.saveAs('test-results/browser-mensal.xlsx');
+      }
+      await page.locator('#btnLogout').click();
+      await page.locator('#loginForm').waitFor();
+    }
+    console.log('Chrome',width+'×'+height,'OK');
+    await page.close();
+  }
+  assert.deepEqual(failures,[]);
+} finally {
+  await browser.close();
+}
+
