@@ -4,12 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=396" />
+  <link rel="stylesheet" href="styles.css?v=398-rda" />
 </head>
 <body>
 
   <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
   <section id="authScreen" class="auth-screen">
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
     <div class="auth-card">
       <div class="auth-brand">
         <div class="brand-icon brand-icon-dark" aria-hidden="true">
@@ -32,7 +33,7 @@
         <p class="auth-subtitle">Acesse com sua identificação funcional (RE) e senha cadastrada.</p>
         <div class="field-group" style="margin-bottom: 12px;">
           <label class="field-label" for="loginRe">Identificação funcional (RE)</label>
-          <input id="loginRe" class="input" type="text" autocomplete="username" placeholder="Ex.: 151117-3 ou 961082-A" required />
+          <input id="loginRe" class="input" type="text" autocomplete="username" placeholder="RE com dígito" required />
         </div>
         <div class="field-group" style="margin-bottom: 16px;">
           <label class="field-label" for="loginPass">Senha</label>
@@ -115,6 +116,7 @@
        ACESSO SEM LOGIN — DELEGADA / DEJEM (publico.js)
        ============================================================ -->
   <section id="publicScreen" class="pub-screen hidden" aria-labelledby="pubTitle">
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
     <div class="pub-wrap">
       <div class="pub-top">
         <div>
@@ -315,6 +317,8 @@
 
   <!-- APLICAÇÃO LOGADA -->
   <div id="appShell" class="app-shell hidden">
+    <!-- CABEÇALHO INSTITUCIONAL -->
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
     <!-- TOPBAR -->
     <header class="topbar">
       <div class="topbar-left">
@@ -339,6 +343,32 @@
         </div>
       </div>
 
+      <aside id="sidebar" class="sidebar"><nav class="sidebar-nav" id="sidebarNav">
+          <button class="nav-item admin-only active" data-view="resumo-mensal" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Resumo mensal
+          </button>
+          <button class="nav-item admin-only" data-view="resumo-geral" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            Resumo geral
+          </button>
+          <button class="nav-item" data-view="novo-lancamento" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo lançamento
+          </button>
+          <button class="nav-item" data-view="lancamentos" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Lançamentos
+          </button>
+          <button class="nav-item admin-only" data-view="policiais" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Policiais
+          </button>
+          <button class="nav-item admin-only" data-view="planilhas" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            Planilhas
+          </button>
+        </nav></aside>
       <div class="topbar-center">
         <div class="month-picker-box">
           <span class="month-picker-label">
@@ -369,57 +399,32 @@
 
     <div class="shell-body">
       <!-- SIDEBAR -->
-      <aside id="sidebar" class="sidebar">
-        <div class="sidebar-brand">
-          <div class="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="7" height="5" rx="1.5"/>
-              <rect x="14" y="15" width="7" height="5" rx="1.5"/>
-              <path d="M10 6.5h4a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H9a2 2 0 0 0-2 2v3h7"/>
-            </svg>
-          </div>
-          <strong>RDA - 2ª CIA</strong>
-          <span>TRÂNSITO</span>
-        </div>
 
-        <nav class="sidebar-nav" id="sidebarNav">
-          <button class="nav-item admin-only active" data-view="resumo-mensal" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            Resumo mensal
-          </button>
-          <button class="nav-item admin-only" data-view="resumo-geral" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
-            Resumo geral
-          </button>
-          <button class="nav-item" data-view="novo-lancamento" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Novo lançamento
-          </button>
-          <button class="nav-item" data-view="lancamentos" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            Lançamentos
-          </button>
-          <button class="nav-item admin-only" data-view="policiais" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            Policiais
-          </button>
-          <button class="nav-item admin-only" data-view="planilhas" type="button">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
-            Planilhas
-          </button>
-        </nav>
-
-        <div class="sidebar-footer">
-          <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
-          <div style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
-        </div>
-      </aside>
 
       <!-- CONTEÚDO PRINCIPAL -->
       <main class="main-content">
 
         <!-- VIEW 1: RESUMO MENSAL -->
         <section id="view-resumo-mensal" class="view-panel">
+<div class="rda-hero"><div class="rda-hero-copy"><svg viewBox="0 0 24 24" width="58" height="58" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m8 10 1 1 2-2m2 1h3m-8 5 1 1 2-2m2 1h3"/></svg><div class="hero-rule"></div><strong>RDA</strong><span>Relatório Diário<br>de Atividades</span></div></div><h2 class="dashboard-heading">Acesso rápido</h2><div class="quick-grid"><button class="nav-item quick-card" data-view="novo-lancamento" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Novo lançamento
+          </button><button class="nav-item quick-card" data-view="lancamentos" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Lançamentos
+          </button><button class="nav-item quick-card admin-only" data-view="resumo-mensal" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Resumo mensal
+          </button><button class="nav-item quick-card admin-only" data-view="resumo-geral" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            Resumo geral
+          </button><button class="nav-item quick-card admin-only" data-view="policiais" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Policiais
+          </button><button class="nav-item quick-card admin-only" data-view="planilhas" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+            Planilhas
+          </button></div>
           <div class="page-header">
             <div>
               <div class="page-eyebrow">ACOMPANHAMENTO DA COMPANHIA</div>
@@ -452,7 +457,7 @@
             <button id="rmClearFilters" class="btn btn-secondary" type="button">Limpar filtros</button>
           </div>
 
-          <div class="kpi-grid kpi-grid-2">
+          <h2 class="dashboard-heading">Painel de controle</h2><div class="kpi-grid kpi-grid-2 rda-kpi-grid">
             <div class="kpi-card">
               <div class="kpi-head"><span>Autuações</span></div>
               <div class="kpi-value" id="kpiAutuacoes">0</div>
@@ -463,6 +468,7 @@
               <div class="kpi-value" id="kpiOcorrencias">0</div>
               <div class="kpi-foot">Resultados informados pelas equipes</div>
             </div>
+<div class="kpi-card "><div class="kpi-head"><span>Lançamentos</span></div><div class="kpi-value" data-mirror="statLancamentos">—</div></div><div class="kpi-card "><div class="kpi-head"><span>Dias com registros</span></div><div class="kpi-value" data-mirror="statDias">—</div></div><div class="kpi-card kpi-green"><div class="kpi-head"><span>Empregos de efetivo</span></div><div class="kpi-value" data-mirror="statEfetivo">—</div></div><div class="kpi-card kpi-green"><div class="kpi-head"><span>Empregos de viaturas</span></div><div class="kpi-value" data-mirror="statViaturas">—</div></div>
           </div>
 
           <div class="dash-split">
@@ -993,6 +999,10 @@
 
       </main>
     </div>
+    <footer class="institutional-footer"><span>RDA · 2ª CiaPTran · 1º BPTran · PMESP</span><div class="sidebar-footer">
+          <div><span id="connDot" class="status-dot warn"></span><span id="connLabel">Verificando...</span></div>
+          <div style="margin-top:4px;">1º BPTran · 2ª Cia P3</div>
+        </div></footer>
   </div>
 
   <!-- MODAL: CADASTRAR / EDITAR POLICIAL -->
@@ -1134,9 +1144,10 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=396"></script>
-  <script src="schema.js?v=396"></script>
-  <script src="app.js?v=396"></script>
-  <script src="publico.js?v=396"></script>
+  <script src="config.js?v=398-rda"></script>
+  <script src="schema.js?v=398-rda"></script>
+  <script src="app.js?v=398-rda"></script>
+  <script src="publico.js?v=398-rda"></script>
+<script src="visual.js?v=2"></script>
 </body>
 </html>
