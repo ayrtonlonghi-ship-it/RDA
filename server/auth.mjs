@@ -1,0 +1,212 @@
+const SESSION_TIME = 8 * 60 * 60 * 1000;
+const TEMP_TIME = 48 * 60 * 60 * 1000;
+const ADMIN = 'Administrador';
+const USER = 'Policial';
+const RE = /^\d{6}-[0-9A-Z]$/;
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+const SECRET = /^[\w-]{43}$/;
+const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
+const authCookie = '__Host-rda-session';
+const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
+const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
+const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password';
+
+function officerView(row) {
+  return {
+    id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
+    team:row.team, email:row.email, role:row.role, active:Boolean(row.active),
+    mustChangePassword:Boolean(row.must_change_password), createdAt:row.created_at,
+    updatedAt:row.updated_at, lastAccess:row.last_access
+  };
+}
+
+function audit(db, actor, action, subject=null) {
+  return db.prepare('INSERT INTO audit_logs(actor_id,action,subject_id) VALUES(?,?,?)')
+    .bind(actor,action,subject);
+}
+
+async function fingerprint(request, env, value) {
+  const secret = env.RDA_RATE_SECRET;
+  if (!secret && !['localhost','127.0.0.1'].includes(new URL(request.url).hostname)) {
+    throw new ApiFault('Proteção de acesso ainda não configurada.',503);
+  }
+  const key = await crypto.subtle.importKey('raw',encoder.encode(secret || 'rda local only'),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return base64(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(value))));
+}
+
+async function limit(db, request, env, scope, max, minutes, subject) {
+  const now = Date.now();
+  const windowStart = Math.floor(now/(minutes*60000)) * minutes*60000;
+  const fp = await fingerprint(request,env,subject ?? request.headers.get('CF-Connecting-IP') ?? 'local');
+  const row = await db.prepare(`
+    INSERT INTO rate_limits VALUES(?,?,?,1)
+    ON CONFLICT(scope,fingerprint) DO UPDATE SET
+      attempts=CASE WHEN window_start=excluded.window_start THEN min(attempts+1,?) ELSE 1 END,
+      window_start=excluded.window_start
+    RETURNING attempts
+  `).bind(scope,fp,windowStart,max+1).first();
+  if (row.attempts > max) throw new ApiFault('Muitas tentativas. Aguarde e tente novamente.',429);
+  return fp;
+}
+
+async function login(db,p,request,env,headers) {
+  const re = normalizeRe(p.re);
+  const now = Date.now();
+  await limit(db,request,env,'login-ip',30,15);
+  const loginFingerprint = await limit(db,request,env,'login-re',8,15,RE.test(re) ? re : 'invalid');
+  const row = RE.test(re) ? await db.prepare('SELECT * FROM officers WHERE re=?').bind(re).first() : null;
+  const verified = await matchesPassword(p.password,row?.password_hash);
+  if (!verified || !row.active || (row.password_expires && row.password_expires <= now)) {
+    throw new ApiFault('RE ou senha inválidos. Se necessário, procure a administração.',401,'invalid_login');
+  }
+  const token = randomSecret();
+  const tokenHash = await hashToken(token);
+  const lastAccess = new Date(now).toISOString();
+  const [session] = await db.batch([
+    db.prepare(`INSERT INTO sessions(token_hash,officer_id,created_at,expires_at)
+      SELECT ?,id,?,? FROM officers WHERE id=? AND active=1 AND password_hash=?`)
+      .bind(tokenHash,now,now+SESSION_TIME,row.id,row.password_hash),
+    db.prepare('UPDATE officers SET last_access=? WHERE id=? AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=?)')
+      .bind(lastAccess,row.id,tokenHash),
+    db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+      SELECT officer_id,'auth.login',officer_id FROM sessions WHERE token_hash=?`).bind(tokenHash),
+    db.prepare('DELETE FROM sessions WHERE expires_at<?').bind(now-7*86400000),
+    db.prepare('DELETE FROM rate_limits WHERE window_start<?').bind(now-86400000)
+  ]);
+  if (!session.meta.changes) throw new ApiFault('RE ou senha inválidos. Se necessário, procure a administração.',401,'invalid_login');
+  await db.prepare("DELETE FROM rate_limits WHERE scope='login-re' AND fingerprint=?").bind(loginFingerprint).run();
+  headers.set('Set-Cookie',cookieHeader(token,SESSION_TIME/1000));
+  return ok({user:officerView({...row,last_access:lastAccess})});
+}
+
+async function authenticate(db,request) {
+  const raw = request.headers.get('Cookie')?.split(';').map(pair => pair.trim().split('='))
+    .find(([name]) => name === authCookie)?.[1];
+  if (SECRET.test(raw ?? '')) {
+    const token = await hashToken(raw);
+    const row = await db.prepare(`SELECT officers.* FROM sessions JOIN officers ON officers.id=sessions.officer_id
+      WHERE token_hash=? AND revoked_at IS NULL AND expires_at>? AND officers.active=1`).bind(token,Date.now()).first();
+    if (row) return {row,user:officerView(row),token};
+  }
+  throw new ApiFault('Sessão expirada. Entre novamente.',401,'unauthorized');
+}
+
+function validOfficer(p,self=false) {
+  const person = {
+    name:trim(p.name,160).replace(/\s+/g,' '), email:trim(p.email,160).toLowerCase(),
+    warName:trim(p.warName,80), rank:trim(p.rank,80)
+  };
+  if (person.name.length < 5 || !EMAIL.test(person.email)) {
+    throw new ApiFault('Informe o nome completo e o e-mail institucional.');
+  }
+  if (self) return person;
+  Object.assign(person,{re:normalizeRe(p.re),company:trim(p.company),team:trim(p.team),role:p.role});
+  if (!RE.test(person.re) || !companies.includes(person.company) ||
+      !schema.equipesDaCompanhia(person.company).includes(person.team) || ![ADMIN,USER].includes(person.role)) {
+    throw new ApiFault('Verifique o RE, a companhia, a equipe e o perfil.');
+  }
+  return person;
+}
+
+const passwordRule = 'A senha deve ter pelo menos 15 caracteres e no máximo 512 bytes.';
+const revoke = (db,id,except='') => db.prepare('UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL AND token_hash<>?')
+  .bind(Date.now(),id,except);
+
+async function officerAction(db,p,auth,headers) {
+  const {user,row,token} = auth;
+  const now = new Date().toISOString();
+  const {action,id} = p;
+  if (action === 'logout') {
+    await db.batch([db.prepare('UPDATE sessions SET revoked_at=? WHERE token_hash=?').bind(Date.now(),token),
+      audit(db,user.id,'auth.logout',user.id)]);
+    headers.set('Set-Cookie',cookieHeader('',0));
+    return ok();
+  }
+  if (action === 'changePassword') {
+    if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
+    if (!(await matchesPassword(p.currentPassword,row.password_hash))) throw new ApiFault('Senha atual inválida.');
+    if (p.newPassword === p.currentPassword) throw new ApiFault('Escolha uma senha diferente da anterior.');
+    const newHash = await passwordHash(p.newPassword);
+    const [result] = await db.batch([
+      db.prepare(`UPDATE officers SET password_hash=?,must_change_password=0,password_expires=NULL,updated_at=?
+        WHERE id=? AND password_hash=? AND active=1`).bind(newHash,now,user.id,row.password_hash),
+      db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND token_hash<>? AND revoked_at IS NULL
+        AND EXISTS(SELECT 1 FROM officers WHERE id=? AND password_hash=?)`).bind(Date.now(),user.id,token,user.id,newHash),
+      db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+        SELECT id,'officer.password.change',id FROM officers WHERE id=? AND password_hash=?`).bind(user.id,newHash)
+    ]);
+    if (!result.meta.changes) throw new ApiFault('A senha mudou durante a operação. Entre novamente.',409);
+    return ok();
+  }
+  if (action === 'saveProfile') {
+    const person = validOfficer(p,true);
+    await db.batch([
+      db.prepare('UPDATE officers SET name=?,war_name=?,rank=?,email=?,updated_at=? WHERE id=?')
+        .bind(person.name,person.warName,person.rank,person.email,now,user.id),
+      audit(db,user.id,'officer.profile',user.id)
+    ]);
+    return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});
+  }
+  if (action === 'listOfficers') {
+    const company = trim(p.company), team = trim(p.team), query = searchable(trim(p.search,160));
+    const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE (?='' OR company=?) AND (?='' OR team=?)
+      ORDER BY name,re`).bind(company,company,team,team).all();
+    return ok({officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
+  }
+  if (action === 'saveOfficer') {
+    const person = validOfficer(p);
+    if (!id) {
+      if (!validPassword(p.password)) throw new ApiFault(passwordRule);
+      const newId = crypto.randomUUID();
+      await db.batch([
+        db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,password_expires,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(newId,person.re,person.name,person.warName,person.rank,person.company,
+            person.team,person.email,person.role,await passwordHash(p.password),Date.now()+TEMP_TIME,now,now),
+        audit(db,user.id,'officer.create',newId)
+      ]);
+      return ok({id:newId});
+    }
+    const target = await getOfficer(db,id);
+    if (target.re !== person.re) {
+      // On first RE change, associate earlier rows with the stable officer ID.
+      // A previous RE must remain reserved once it has public or legacy history.
+      const existing = await db.prepare('SELECT 1 FROM launches WHERE re=? AND (officer_id IS NULL OR officer_id<>?) LIMIT 1')
+        .bind(person.re,id).first();
+      if (existing) throw new ApiFault('O novo RE possui histórico sem vínculo com este cadastro.',409);
+    }
+    const changes = [
+      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,updated_at=? WHERE id=?`)
+        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,now,id),
+      audit(db,user.id,'officer.update',id)
+    ];
+    if (target.re !== person.re) {
+      changes.push(db.prepare('UPDATE launches SET officer_id=? WHERE officer_id IS NULL AND re=? AND public_key IS NULL').bind(id,target.re));
+    }
+    if (target.re !== person.re || target.role !== person.role || target.company !== person.company) changes.push(revoke(db,id));
+    if (target.role !== person.role) changes.push(audit(db,user.id,'officer.permissions',id));
+    await db.batch(changes);
+    return ok({id});
+  }
+  await getOfficer(db,id);
+  if (action === 'toggleOfficerActive') {
+    if (typeof p.active !== 'boolean') throw new ApiFault('Informe se o acesso deve ficar ativo.');
+    await db.batch([
+      db.prepare('UPDATE officers SET active=?,updated_at=? WHERE id=?').bind(Number(p.active),now,id),
+      revoke(db,id), audit(db,user.id,p.active ? 'officer.activate' : 'officer.deactivate',id)
+    ]);
+    return ok();
+  }
+  if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
+  await db.batch([
+    db.prepare('UPDATE officers SET password_hash=?,must_change_password=1,password_expires=?,updated_at=? WHERE id=?')
+      .bind(await passwordHash(p.newPassword),Date.now()+TEMP_TIME,now,id),
+    revoke(db,id), audit(db,user.id,'officer.password.reset',id)
+  ]);
+  return ok();
+}
+
+async function getOfficer(db,id) {
+  const row = UUID.test(id ?? '') && await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(id).first();
+  if (!row) throw new ApiFault('Cadastro não encontrado.',404);
+  return row;
+}

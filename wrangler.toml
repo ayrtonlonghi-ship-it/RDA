@@ -1,0 +1,9 @@
+name = "rda-d1-local"
+pages_build_output_dir = "./pages-dist"
+compatibility_date = "2026-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rda-d1-local"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "migrations"

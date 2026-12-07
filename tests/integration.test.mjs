@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {passwordHash} from '../server/password.mjs';
+
+const origin = 'http://127.0.0.1';
+const secret = () => randomBytes(24).toString('base64url');
+const newCode = () => randomBytes(32).toString('base64url');
+const admin = {id:randomUUID(),re:'900999-0',password:secret()};
+const volunteer = {re:'900998-0',password:secret()};
+const month = '2026-02';
+const date = month+'-18';
+const base = {company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',values:{r51:2,r111:0.25},
+  notes:'=Fórmula de teste',bo:[{bopc:'BO FICTÍCIO'}]};
+
+test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha de auditoria', async t => {
+  const mf = new Miniflare(convertV4MiniflareOptions({scriptPath:'pages-dist/_worker.js',modules:true,compatibilityDate:'2026-06-01',
+    d1Databases:{DB:'test'},bindings:{RDA_RATE_SECRET:secret()}}));
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database('DB');
+  const files = (await readdir('migrations')).filter(name => name.endsWith('.sql')).sort();
+  for (const file of files) {
+    const migration = (await readFile('migrations/'+file,'utf8')).replace(/^-->.*$/gm,'').trim();
+    const statements = migration.split(/;\r?\n(?=\s*(?:CREATE|ALTER|INSERT|UPDATE|DROP)\b)/).filter(Boolean);
+    await db.batch(statements.map(statement => db.prepare(statement)));
+    if (file.startsWith('0000')) {
+      const legacy = {...base,id:randomUUID(),responsavelRe:'900999-0',responsavelNome:'LEGADO FICTÍCIO',
+        createdAt:new Date().toISOString(),version:1};
+      await db.prepare('INSERT INTO launches(id,day,re,data) VALUES(?,?,?,?)')
+        .bind(legacy.id,date,legacy.responsavelRe,JSON.stringify(legacy)).run();
+      await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind('legacy','Administrador',Date.now()+3600000).run();
+    }
+  }
+  assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
+  const now = new Date().toISOString();
+  await db.prepare('INSERT INTO officers(id,re,name,company,team,email,role,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .bind(admin.id,admin.re,'ADMIN FICTÍCIO','2ª Cia','ADM','admin@policiamilitar.sp.gov.br','Administrador',
+      await passwordHash(admin.password),now,now).run();
+
+  function client() {
+    let cookie = '';
+    return async (action,payload={},status=200,options={}) => {
+      const res = await mf.dispatchFetch(origin+'/api',{method:'POST',
+        headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie,...options},
+        body:JSON.stringify({action,...payload})});
+      const body = await res.json();
+      assert.equal(res.status,status, JSON.stringify({action,code:body.code,message:body.erro}));
+      assert.equal(res.headers.get('Cache-Control'),'no-store');
+      const header = res.headers.get('Set-Cookie');
+      if (header) {
+        assert.match(header,/HttpOnly; Secure; SameSite=Strict/);
+        cookie = header.split(';')[0];
+      }
+      return body;
+    };
+  }
+
+  const a = client(), b = client(), unauth = client(), second = client();
+  await unauth('me',{},401);
+  await unauth('me',{},403,{Origin:'http://localhost'});
+  await unauth('login',{...admin,password:secret()},401);
+  await a('login',admin);
+  await a('listOfficers',{},403);
+  const finalAdminPassword = secret();
+  await a('changePassword',{currentPassword:admin.password,newPassword:finalAdminPassword});
+  assert.equal((await a('me')).user.mustChangePassword,false);
+  assert.equal((await a('toggleOfficerActive',{id:admin.id,active:false},409)).code,'last_admin');
+  const details = {re:volunteer.re,password:volunteer.password,name:'POLICIAL FICTÍCIO',company:'2ª Cia',team:'ADM',
+    email:'policial@policiamilitar.sp.gov.br',role:'Policial',rank:'Graduação teste',warName:'TESTE'};
+  const {id} = await a('saveOfficer',details);
+  await a('saveOfficer',details,409);
+  assert.equal((await a('listOfficers',{company:'2ª Cia',team:'ADM',search:'ficticio'})).officers.length,2);
+
+  await b('login',volunteer);
+  await b('listLaunches',{month},403);
+  const finalVolunteerPassword = secret();
+  await b('changePassword',{currentPassword:volunteer.password,newPassword:finalVolunteerPassword});
+  await b('saveOfficer',{...details,role:'Administrador',id},403);
+  assert.equal((await b('saveProfile',{...details,role:'Administrador'})).user.role,'Policial');
+  await b('exportMonthlyXlsx',{month},403);
+  await b('listAudit',{},403);
+  assert.equal((await b('listLaunches',{month})).total,0);
+
+  const requestKey = randomUUID();
+  const {launch} = await b('submitLaunch',{registro:base,requestKey});
+  assert.equal((await b('submitLaunch',{registro:base,requestKey})).launch.id,launch.id);
+  await a('submitLaunch',{registro:{...base,operation:'MECS',date,location:'Local fictício',area:'Área fictícia',
+    startTime:'08:00',endTime:'12:00',values:{r51:5,op_quantidade:1}},requestKey:randomUUID()});
+  await b('submitLaunch',{registro:{...base,date:'2026-02-30'},requestKey:randomUUID()},400);
+  await b('submitLaunch',{registro:{...base,company:'1ª Cia'},requestKey:randomUUID()},403);
+  assert.equal((await b('listLaunches',{month})).total,1);
+  const first = await a('listLaunches',{month,size:1});
+  assert.ok(first.next);
+  assert.notEqual((await a('listLaunches',{month,size:1,cursor:first.next})).launches[0].id,first.launches[0].id);
+  assert.equal((await a('listLaunches',{month,activity:'MECS',search:'Área Fictícia'})).total,1);
+  let stats = await a('getLaunchSummary',{month});
+  assert.equal(stats.groups[0].count,3);
+  assert.equal(stats.groups[0].values.r51,9);
+  await b('submitLaunch',{registro:{...base,id:launch.id,values:{r51:4}},expectedVersion:1});
+  await b('submitLaunch',{registro:{...base,id:launch.id},expectedVersion:1},409);
+  await b('deleteLaunches',{ids:[launch.id]});
+  await b('restoreLaunch',{id:launch.id},403);
+  stats = await a('getLaunchSummary',{month});
+  assert.equal(stats.groups[0].values.r51,7);
+  assert.equal((await a('listLaunches',{month,includeDeleted:true})).total,3);
+  await a('restoreLaunch',{id:launch.id});
+  assert.equal((await a('getLaunchSummary',{month})).groups[0].values.r51,11);
+  assert.equal((await a('listDailySheets',{month,company:'2ª Cia'})).days[0].totalCount,3);
+
+  const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+  const pub = {company:'2ª Cia',atividade:'DEJEM',date:day,shift:'Matutino',location:'TESTE',
+    startTime:'08:00',endTime:'12:00',nome:'PESSOA FICTÍCIA',re:'900997-0',idEscala:'ESCALA-TESTE',values:{r51:3}};
+  const code = newCode();
+  const submitted = (await unauth('publicSubmitDejemDelegada',{registro:pub,correctionCode:code})).launch;
+  assert.equal(submitted.operation,'RDA');
+  assert.equal(submitted.team,'DEJEM Matutina');
+  await unauth('publicFindDejemDelegada',pub,404);
+  const corrected = (await unauth('publicSubmitDejemDelegada',{registro:{...pub,shift:'Noturno'},correcao:{id:submitted.id},
+    expectedVersion:1,correctionCode:code})).launch;
+  assert.equal(corrected.operation,'RDA');
+  assert.equal(corrected.team,'DEJEM Noturna');
+  assert.equal((await unauth('publicFindDejemDelegada',{...pub,correctionCode:code})).launch.version,2);
+  await db.prepare('UPDATE launches SET correction_expires=0 WHERE id=?').bind(submitted.id).run();
+  await unauth('publicFindDejemDelegada',{...pub,correctionCode:code},404);
+
+  const daily = await a('exportDayXlsx',{date,company:'2ª Cia'});
+  const monthly = await a('exportMonthlyXlsx',{month});
+  const csv = await a('exportDayCsv',{date,company:'2ª Cia'});
+  assert.match(csv.csv,/'=Fórmula de teste/u);
+  assert.match((await a('exportMonthCsv',{month,activity:'MECS'})).csv, /"MECS"/);
+  await mkdir('test-results',{recursive:true});
+  await writeFile('test-results/diaria.xlsx',Buffer.from(daily.base64,'base64'));
+  await writeFile('test-results/mensal.xlsx',Buffer.from(monthly.base64,'base64'));
+
+  const audit = (await a('listAudit')).entries.map(event => event.action);
+  for (const action of ['auth.login','launch.create','launch.update','launch.delete','launch.restore','export.exportDayXlsx']) {
+    assert.ok(audit.includes(action),action);
+  }
+  await second('login',{re:volunteer.re,password:finalVolunteerPassword});
+  const temporary = secret();
+  await a('adminResetPassword',{id,newPassword:temporary});
+  await second('me',{},401);
+  await b('login',{re:volunteer.re,password:temporary});
+  await b('logout');
+  await b('me',{},401);
+  await a('toggleOfficerActive',{id,active:false});
+  await b('login',{re:volunteer.re,password:temporary},401);
+  await db.prepare('UPDATE sessions SET expires_at=0 WHERE officer_id=?').bind(admin.id).run();
+  await a('me',{},401);
+  await db.prepare('UPDATE officers SET active=1,password_expires=0 WHERE id=?').bind(id).run();
+  await a('login',{re:admin.re,password:finalAdminPassword});
+
+  await db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<3200)
+    INSERT INTO launches(id,day,re,data) SELECT 'bulk-'||i,'2026-01-03','900999-0',
+      '{"company":"2ª Cia","operation":"RDA","date":"2026-01-03","values":{"r51":1}}' FROM seq`).run();
+  assert.equal((await a('getLaunchSummary',{month:'2026-01'})).groups[0].values.r51,3200);
+  assert.equal((await a('listLaunches',{month:'2026-01'})).total,3200);
+  const large = await a('exportMonthlyXlsx',{month:'2026-01'});
+  await writeFile('test-results/amostra-3200.xlsx',Buffer.from(large.base64,'base64'));
+  const bad = client();
+  for (let i=0;i<8;i++) await bad('login',{re:'900996-0',password:secret()},401);
+  await bad('login',{re:'900996-0',password:secret()},429);
+});
+
