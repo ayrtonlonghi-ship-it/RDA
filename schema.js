@@ -1,7 +1,4 @@
 // Schema oficial do 1º BPTran (todas as companhias) sincronizado com a planilha diária
-// ATENÇÃO: DEJEM_DELEGADA_RDA_ALLOWED deve espelhar INDICADORES_SERVICO_RDA
-// + INDICADORES_COLUNA_RDA_DEJEM_DELEGADA do Codigo.gs. Se um lado mudar, o outro TAMBÉM.
-// Verificado sincronizado na versão 3.6 do Codigo.gs (r53/AIIPPP incluído no backend).
 // OBRIGATORIEDADE: NENHUM indicador numérico é obrigatório no RDA (decisão da unidade).
 // Campo vazio é tratado como zero — preencha apenas o que tiver resultado.
 window.RDA_SCHEMA = (() => {
@@ -14,7 +11,7 @@ window.RDA_SCHEMA = (() => {
     "DELEGADA MATUTINA", "DELEGADA VESPERTINA", "DELEGADA NOTURNA"
   ];
 
-  // COMPANHIAS do batalhão (devem espelhar CONFIG_RDA.COMPANHIAS_PADRAO do Codigo.gs)
+  // Companhias do batalhão
   const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
 
   // Equipes por companhia: TODAS as companhias usam a lista completa (v3.9).
