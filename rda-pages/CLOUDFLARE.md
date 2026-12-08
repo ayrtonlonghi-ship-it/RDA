@@ -19,3 +19,10 @@ O bundle de referência do ZIP media 10.256.263 bytes e 2.504.957 bytes em gzip.
 ## Publicação automática
 
 A branch de produção é `rda-d1-producao`. O Pages usa a pasta `rda-pages`, o comando `npm run build` e a saída `pages-dist`. Os bindings de banco e segredos são configurados no painel do Cloudflare, por ambiente. O arquivo `wrangler.example.toml` serve para desenvolvimento local. Migrações D1 remotas são aplicadas antes de publicar código que depende delas.
+
+## Retenção de lançamentos excluídos
+
+O Worker `rda-retencao` usa `server/launch-retention.mjs` e o binding de produção `DB`. A rotina de manutenção roda no minuto 15 de cada hora. Ela remove apenas lançamentos marcados como excluídos há pelo menos 30 dias. A trilha de auditoria permanece.
+
+A migração `0003_registration_retention.sql` recupera a data de exclusão pela trilha de auditoria. Para registros antigos sem esse evento, o prazo começa na data de aplicação da migração. Aplique a migração antes da publicação do Pages e depois instale o Worker separado com `workers_dev = false`, `preview_urls = false` e `[triggers]` com `crons = ["15 * * * *"]`.
+

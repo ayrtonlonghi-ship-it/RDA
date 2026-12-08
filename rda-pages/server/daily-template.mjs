@@ -23,7 +23,7 @@ const operationSheets = [
 ];
 const publicOperationIds = new Set(['r48','r49','r51','r52','r54','r55','r61','r62','r63','r64','r65',
   ...consecutiveMetrics(30,46)]);
-const policeBoRows = {'1ª Cia':[119,130],'2ª Cia':[132,143],'3ª Cia':[145,155],'4ª Cia':[157,168],PTT:[170,181]};
+const policeBoRows = {'1ª Cia':[119,130],'2ª Cia':[132,143],'3ª Cia':[145,155],'4ª Cia':[157,168],PTT:[170,181],EM:[183,193]};
 const reportOperation = item => item.operation === 'RDA' ? (/^(DEJEM|DELEGADA)\b/i.exec(item.team || '')?.[1].toUpperCase() || 'RDA') : item.operation;
 const reportValue = (item,id) => item.operation === 'RDA' && item.routingVersion === 1 && !publicOperationIds.has(id) ? 0 : metricValue(item,id);
 const joined = values => [...new Set(values.filter(Boolean))].join('\n').slice(0,32767);
@@ -61,17 +61,48 @@ function operationCells(operation,total,ids,items) {
   return cells;
 }
 
-function addPoliceReports(cells,company,items) {
+function policeReportText(record) {
+  return [record.nature,record.vehicle,record.ticket,record.station,record.bopc]
+    .filter(Boolean).map(part => part.replace(/\s+/g,' ').trim()).filter(Boolean).join(' · ');
+}
+
+function policeReportLines(company,items) {
   const [first,last] = policeBoRows[company];
-  const occurrences = items.flatMap(item => item.bo || []);
-  for (const [index,record] of occurrences.slice(0,last-first+1).entries()) {
-    const row = first+index;
-    cells.set('B'+row,record.nature || '');
-    cells.set('C'+row,record.vehicle || '');
-    cells.set('D'+row,record.ticket || '');
-    cells.set('E'+row,joined([record.station,record.bopc]));
+  const occurrences = items.flatMap(item => (item.bo || []).map(policeReportText)).filter(Boolean);
+  const rows = new Map();
+  const perRow = Math.max(1,Math.ceil(occurrences.length/(last-first+1)));
+  let offset = 0;
+  for (let row=first; row<=last && offset<occurrences.length; row++) {
+    const entries = [];
+    let lines = 0;
+    for (let count=0; count<perRow && offset<occurrences.length; count++) {
+      const text = occurrences[offset];
+      const needed = Math.ceil(text.length/150);
+      if (lines+needed > 24) break;
+      entries.push(text);
+      lines += needed;
+      offset++;
+    }
+    if (row === last && offset < occurrences.length) {
+      entries.push('Lista completa na aba BO e BOPM.');
+      lines++;
+    }
+    if (entries.length) rows.set(row,{text:entries.join('\n'),lines});
   }
-  if (occurrences.length > last-first+1) {
-    cells.set('E'+last,joined([cells.get('E'+last),'Registros adicionais na aba Lançamentos.']));
-  }
+  return {rows,overflow:offset < occurrences.length};
+}
+
+function patchPoliceReports(source,rows,cells,wrapStyle) {
+  for (const [row,{text}] of rows) cells.set('B'+row,text);
+  return patchCells(source,cells).replace(/<row r="(\d+)"([^>]*)>([\s\S]*?)<\/row>/g,(original,r,attrs,content) => {
+    const entry = rows.get(Number(r));
+    if (!entry) return original;
+    const styled = content.replace(new RegExp('<c r="B'+r+'"([^>]*)>'),(_,cellAttrs) => {
+      const style = /\ss="(\d+)"/.exec(cellAttrs)?.[1] ?? '0';
+      return '<c r="B'+r+'"'+cellAttrs.replace(/\ss="[^"]*"/,'')+' s="'+wrapStyle(style)+'">';
+    });
+    const height = Math.max(Number(/\sht="([^"]+)"/.exec(attrs)?.[1]) || 0,entry.lines*15+6);
+    return '<row r="'+r+'"'+attrs.replace(/\s(?:ht|customHeight)="[^"]*"/g,'')+
+      ' ht="'+height+'" customHeight="1">'+styled+'</row>';
+  });
 }

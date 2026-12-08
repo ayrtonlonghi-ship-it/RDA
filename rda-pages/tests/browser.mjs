@@ -19,6 +19,14 @@ try {
     await page.goto(url);
     page.setDefaultTimeout(12000);
     await page.locator('#loginForm').waitFor();
+    await page.locator('#btnShowRegister').click();
+    await page.locator('#registerForm').waitFor();
+    await page.locator('#regName').fill('policial fictício');
+    assert.equal(await page.locator('#regName').inputValue(),'POLICIAL FICTÍCIO');
+    assert.equal(await page.locator('#regPass').getAttribute('minlength'),'8');
+    assert.ok(await page.locator('#authScreen .emblem-right').evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.equal(await page.locator('#authScreen').getByText('2ª COMPANHIA DE POLÍCIA DE TRÂNSITO',{exact:true}).count(),0);
+    await page.locator('#btnBackFromRegister').click();
     await page.locator('#btnShowReset').click();
     await page.getByText(/Senha temporária pelos canais institucionais/i).waitFor();
     await page.locator('#btnBackFromReset').click();
@@ -58,6 +66,12 @@ try {
       await summary;
       await page.locator('#view-resumo-mensal').waitFor();
       await page.locator('#rmRecentBody tr').first().waitFor();
+      assert.equal(await page.locator('.rda-carousel-controls').count(),0);
+      const detailsLink = page.locator('#rmRecentBody').getByRole('button',{name:/ver detalhes/i}).first();
+      await detailsLink.click();
+      await page.locator('#detailModal').waitFor();
+      assert.equal(await page.locator('#mdlDownloadDay').count(),0);
+      await page.locator('#detailModal [data-close-modal]').click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
       if (overflow > 1) {
         console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => [e,e.getBoundingClientRect()])

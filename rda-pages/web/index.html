@@ -5,13 +5,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-4" />
+  <link rel="stylesheet" href="styles.css?v=d1-5" />
 </head>
 <body>
 
   <!-- TELA DE LOGIN / CADASTRO / RECUPERAÇÃO -->
   <section id="authScreen" class="auth-screen">
-    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><img class="institutional-emblem emblem-right" src="assets/logo-transito-urbano.jpg" width="1600" height="1153" alt="Policiamento de Trânsito Urbano" /></div>
     <div class="auth-card">
       <div class="auth-brand">
         <div class="brand-icon brand-icon-dark" aria-hidden="true">
@@ -27,7 +27,7 @@
         </div>
       </div>
 
-      <div id="authAlert" class="auth-alert hidden"></div>
+      <div id="authAlert" class="auth-alert hidden" role="status"></div>
 
       <!-- FORMULÁRIO LOGIN -->
       <form id="loginForm">
@@ -47,8 +47,35 @@
         <p class="auth-public-hint">Preencha somente os resultados da Delegada/Dejem.</p>
 
         <div class="auth-footer-links">
+          <button type="button" class="text-btn" id="btnShowRegister">Cadastrar-se no RDA</button>
           <button type="button" class="text-btn" id="btnShowReset">Esqueci minha senha</button>
         </div>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <p class="auth-subtitle">Preencha seus dados institucionais e crie sua senha. O acesso será liberado após conferência pela administração.</p>
+        <div class="field-group">
+          <label class="field-label" for="regName">Nome completo</label>
+          <input id="regName" class="input" autocomplete="name" placeholder="Ex.: JOÃO DA SILVA" maxlength="160" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="regRe">Identificação funcional (RE) com dígito</label>
+          <input id="regRe" class="input" autocomplete="username" placeholder="Ex.: 151117-3 ou 961082-A" maxlength="8" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="regEmail">E-mail institucional</label>
+          <input id="regEmail" class="input" type="email" autocomplete="email" placeholder="nome@policiamilitar.sp.gov.br" maxlength="160" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="regPass">Senha (mínimo 8 caracteres)</label>
+          <input id="regPass" class="input" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="regConfirm">Confirme a senha</label>
+          <input id="regConfirm" class="input" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <button type="submit" class="btn btn-primary" id="btnRegister">Concluir cadastro</button>
+        <button type="button" class="text-btn" id="btnBackFromRegister">← Voltar ao login</button>
       </form>
 
       <div id="resetForm" class="hidden">
@@ -63,7 +90,7 @@
        ACESSO SEM LOGIN — DELEGADA / DEJEM (publico.js)
        ============================================================ -->
   <section id="publicScreen" class="pub-screen hidden" aria-labelledby="pubTitle">
-    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><img class="institutional-emblem emblem-right" src="assets/logo-transito-urbano.jpg" width="1600" height="1153" alt="Policiamento de Trânsito Urbano" /></div>
     <div class="pub-wrap">
       <div class="pub-top">
         <div>
@@ -269,7 +296,7 @@
   <!-- APLICAÇÃO LOGADA -->
   <div id="appShell" class="app-shell hidden">
     <!-- CABEÇALHO INSTITUCIONAL -->
-    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><strong>2ª COMPANHIA DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><div class="institutional-emblem emblem-right" aria-hidden="true"></div></div>
+    <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><img class="institutional-emblem emblem-right" src="assets/logo-transito-urbano.jpg" width="1600" height="1153" alt="Policiamento de Trânsito Urbano" /></div>
     <!-- TOPBAR -->
     <header class="topbar">
       <div class="topbar-left">
@@ -956,8 +983,8 @@
           </div>
         </div>
         <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
-          <label class="field-label" for="ofPass">Senha temporária (mínimo de 15 caracteres)</label>
-          <input id="ofPass" class="input" type="password" minlength="15" />
+          <label class="field-label" for="ofPass">Senha temporária (mínimo de 8 caracteres)</label>
+          <input id="ofPass" class="input" type="password" minlength="8" />
         </div>
         <button id="ofSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;">Cadastrar policial</button>
       </form>
@@ -977,8 +1004,8 @@
       <form id="resetAdminForm">
         <input id="raUserId" type="hidden" />
         <div class="field-group" style="margin-bottom:14px;">
-          <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 15 caracteres)</label>
-          <input id="raNewPass" class="input" type="password" minlength="15" required />
+          <label class="field-label" for="raNewPass">Nova senha temporária (mínimo 8 caracteres)</label>
+          <input id="raNewPass" class="input" type="password" minlength="8" required />
         </div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Salvar senha temporária</button>
       </form>
@@ -991,7 +1018,7 @@
       <div class="modal-head">
         <div>
           <h3 id="cpTitle">Alterar minha senha</h3>
-          <p id="cpSub">Escolha uma senha pessoal com pelo menos 15 caracteres.</p>
+          <p id="cpSub">Escolha uma senha pessoal com pelo menos 8 caracteres.</p>
         </div>
         <button id="cpCloseBtn" class="modal-close" type="button" data-close-modal="changePassModal">&times;</button>
       </div>
@@ -1001,12 +1028,12 @@
           <input id="cpCurrent" class="input" type="password" />
         </div>
         <div class="field-group" style="margin-bottom:12px;">
-          <label class="field-label" for="cpNew">Nova senha (mínimo 15 caracteres)</label>
-          <input id="cpNew" class="input" type="password" minlength="15" required />
+          <label class="field-label" for="cpNew">Nova senha (mínimo 8 caracteres)</label>
+          <input id="cpNew" class="input" type="password" minlength="8" required />
         </div>
         <div class="field-group" style="margin-bottom:16px;">
           <label class="field-label" for="cpConfirm">Confirmar nova senha</label>
-          <input id="cpConfirm" class="input" type="password" minlength="15" required />
+          <input id="cpConfirm" class="input" type="password" minlength="8" required />
         </div>
         <button class="btn btn-primary" type="submit" style="width:100%;">Salvar nova senha</button>
       </form>
@@ -1032,8 +1059,8 @@
 
   <script src="config.js?v=d1-2"></script>
   <script src="schema.js?v=d1-2"></script>
-  <script src="app.js?v=d1-escala"></script>
+  <script src="app.js?v=d1-5"></script>
   <script src="publico.js?v=d1-escala"></script>
-<script src="visual.js?v=1"></script>
+<script src="visual.js?v=2"></script>
 </body>
 </html>

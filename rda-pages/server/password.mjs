@@ -20,7 +20,7 @@ async function derivePassword(password, salt) {
 }
 
 function validPassword(password) {
-  return typeof password === 'string' && [...password].length >= 15 && encoder.encode(password).length <= 512;
+  return typeof password === 'string' && [...password].length >= 8 && encoder.encode(password).length <= 512;
 }
 
 export async function passwordHash(password) {

@@ -25,7 +25,7 @@ async function api(p, db, request, env, headers) {
     return ok({message:'Solicite à administração uma senha temporária pelos canais institucionais.'});
   }
   if (action === 'confirmPasswordReset') throw new ApiFault('A recuperação é atendida pela administração.',403);
-  if (action === 'register') throw new ApiFault('Solicite seu cadastro à administração pelos canais institucionais.',403);
+  if (action === 'register') return registerOfficer(db,p,request,env);
   if (action === 'publicFindDejemDelegada' || action === 'publicSubmitDejemDelegada') {
     if (action === 'publicFindDejemDelegada') {
       await limit(db,request,env,'public-find-ip',60,15);

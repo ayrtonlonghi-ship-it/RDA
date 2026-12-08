@@ -13,7 +13,7 @@ node scripts/create-admin.mjs 900000-0 "Administração Fictícia" validacao@pol
 npx wrangler d1 execute DB --local --file private/local/bootstrap.sql
 ```
 
-Abra `private/local/admin.json` no computador e informe RE e senha temporária. O primeiro acesso exige a senha atual e uma nova senha com pelo menos 15 caracteres. A senha temporária vale 48 horas. O SQL só cria a conta se a tabela estiver vazia. Mova ou descarte os arquivos privados após guardar a credencial de forma segura. Para outra preparação local, use um novo identificador no último argumento do script. Em banco com administrador existente, use o atendimento administrativo.
+Abra `private/local/admin.json` no computador e informe RE e senha temporária. O primeiro acesso exige a senha atual e uma nova senha com pelo menos 8 caracteres. A senha temporária vale 48 horas. O SQL só cria a conta se a tabela estiver vazia. Mova ou descarte os arquivos privados após guardar a credencial de forma segura. Para outra preparação local, use um novo identificador no último argumento do script. Em banco com administrador existente, use o atendimento administrativo.
 
 ## Erros comuns
 

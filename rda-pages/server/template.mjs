@@ -81,6 +81,19 @@ async function fillTemplate(period,company,items,model) {
     entries.set(name,await zipEntry(fn(source)));
   };
   const sheetName = i => 'xl/worksheets/sheet'+i+'.xml';
+  let formats;
+  const wrappedStyles = new Map();
+  let policeOverflow = false;
+  const styleBlock = /(<cellXfs\b[^>]*\bcount=")(\d+)("[^>]*>)([\s\S]*?)(<\/cellXfs>)/;
+  if (items.some(item => item.bo?.length)) {
+    const entry = entries.get('xl/styles.xml');
+    const css = decoder.decode(entry.method === 0 ? entry.data : await transfer(entry.data,new DecompressionStream('deflate-raw')));
+    formats = [...css.match(styleBlock)[4].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)].map(match => match[0]);
+  }
+  const wrapStyle = original => {
+    if (!wrappedStyles.has(original)) wrappedStyles.set(original,formats.length+wrappedStyles.size);
+    return wrappedStyles.get(original);
+  };
   if (company) {
     const rda = [];
     const operations = [];
@@ -94,8 +107,9 @@ async function fillTemplate(period,company,items,model) {
       } else rda.push(item);
     }
     const report = reportCells(period,[aggregate(rda),aggregate(operations)],true);
-    addPoliceReports(report,company,items);
-    await update(sheetName(1),source => patchCells(source,report));
+    const {rows:bo,overflow} = policeReportLines(company,items);
+    policeOverflow = overflow;
+    await update(sheetName(1),source => bo.size ? patchPoliceReports(source,bo,report,wrapStyle) : patchCells(source,report));
     for (const [index,[operation,total,ids]] of operationSheets.entries()) {
       const selected = items.filter(item => reportOperation(item) === operation &&
         (item.operation !== 'RDA' || item.routingVersion === 1));
@@ -113,23 +127,72 @@ async function fillTemplate(period,company,items,model) {
     }
     for (let day=1;day<=31;day++) {
       const date = period+'-'+String(day).padStart(2,'0');
-      const totals = monthlyUnits.map(unit => aggregate(index.get(date+'|'+unit) || []));
-      await update(sheetName(day+1),source => patchCells(source,reportCells(day <= days ? date : null,totals,false)));
+      const groups = monthlyUnits.map(unit => index.get(date+'|'+unit) || []);
+      const totals = groups.map(aggregate);
+      const report = reportCells(day <= days ? date : null,totals,false);
+      const sections = monthlyUnits.map((unit,i) => policeReportLines(unit,groups[i]));
+      const bo = new Map(sections.flatMap(section => [...section.rows]));
+      policeOverflow ||= sections.some(section => section.overflow);
+      await update(sheetName(day+1),source => bo.size ? patchPoliceReports(source,bo,report,wrapStyle) : patchCells(source,report));
     }
     const totals = monthlyUnits.map(unit => aggregate(items.filter(item => item.company === unit)));
     await update(sheetName(33),source => patchCells(source,reportCells(period,totals,false,true)));
   }
+  if (wrappedStyles.size) {
+    const withWrap = original => {
+      const xf = formats[original];
+      const start = xf.replace(/<xf\b([^>]*?)(\/?)>/,(_tag,attrs,selfClosing) =>
+        '<xf'+attrs.replace(/\sapplyAlignment="[^"]*"/,'')+' applyAlignment="1">'+
+        (selfClosing ? '<alignment wrapText="1"/></xf>' : ''));
+      if (selfClosingFormat(xf)) return start;
+      if (/<alignment\b/.test(start)) {
+        return start.replace(/<alignment\b([^>]*?)(\/?)>/,(_tag,attrs,slash) =>
+          '<alignment'+attrs.replace(/\swrapText="[^"]*"/,'')+' wrapText="1"'+slash+'>');
+      }
+      return start.replace(/<extLst\b|<\/xf>/,match => '<alignment wrapText="1"/>'+match);
+    };
+    await update('xl/styles.xml',source => source.replace(styleBlock,(_all,start,count,open,styles,close) =>
+      start+(Number(count)+wrappedStyles.size)+open+styles+[...wrappedStyles.keys()].map(withWrap).join('')+close));
+  }
+  async function addSheet(name,id,relation,chunks) {
+    const part = sheetName(id);
+    await update('xl/workbook.xml',source => source.replace('</sheets>',
+      '<sheet name="'+name+'" sheetId="'+id+'" r:id="'+relation+'"/></sheets>'));
+    await update('xl/_rels/workbook.xml.rels',source => source.replace('</Relationships>',
+      '<Relationship Id="'+relation+'" Type="'+relationshipsNS+'/worksheet" Target="worksheets/sheet'+id+'.xml"/></Relationships>'));
+    await update('[Content_Types].xml',source => source.replace('</Types>',
+      '<Override PartName="/'+part+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
+    entries.set(part,await zipEntryChunks(chunks));
+  }
   const id = company ? 25 : 43;
-  const part = sheetName(id);
-  const relation = 'rIdLancamentosRDA';
-  await update('xl/workbook.xml',source => source.replace('</sheets>',
-    '<sheet name="Lançamentos" sheetId="'+id+'" r:id="'+relation+'"/></sheets>'));
-  await update('xl/_rels/workbook.xml.rels',source => source.replace('</Relationships>',
-    '<Relationship Id="'+relation+'" Type="'+relationshipsNS+'/worksheet" Target="worksheets/sheet'+id+'.xml"/></Relationships>'));
-  await update('[Content_Types].xml',source => source.replace('</Types>',
-    '<Override PartName="/'+part+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
-  entries.set(part,await zipEntryChunks(detailWorksheet(items)));
+  if (policeOverflow) await addSheet('BO e BOPM',id+1,'rIdOcorrenciasRDA',policeReportWorksheet(items));
+  await addSheet('Lançamentos',id,'rIdLancamentosRDA',detailWorksheet(items));
   return writeZip(entries);
+}
+
+const selfClosingFormat = xf => /^<xf\b[^>]*\/>$/.test(xf);
+
+function* policeReportWorksheet(items) {
+  const header = ['Companhia','Data','BO e BOPM'];
+  const render = (row,n) => '<row r="'+n+'">'+row.map((value,i) => cellXml(column(i)+n,'',value)).join('')+'</row>';
+  yield '<worksheet xmlns="'+spreadsheetNS+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'+
+    '<cols><col min="1" max="2" width="16" customWidth="1"/><col min="3" max="3" width="120" customWidth="1"/></cols><sheetData>'+render(header,1);
+  let line = 1;
+  let batch = [];
+  const ordered = [...items].sort((a,b) => String(a.company ?? '').localeCompare(String(b.company ?? ''),'pt-BR') ||
+    String(a.date ?? '').localeCompare(String(b.date ?? '')));
+  for (const item of ordered) {
+    for (const record of item.bo || []) {
+      const text = policeReportText(record);
+      if (text) batch.push(render([item.company ?? '',item.date ?? '',text],++line));
+      if (batch.length >= 128) {
+        yield batch.join('');
+        batch = [];
+      }
+    }
+  }
+  if (batch.length) yield batch.join('');
+  yield '</sheetData><autoFilter ref="A1:C'+line+'"/></worksheet>';
 }
 
 async function transfer(data,transform) {

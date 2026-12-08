@@ -246,7 +246,7 @@
   }
 
   function switchAuthMode(mode) {
-    ["loginForm", "resetForm"].forEach(id => {
+    ["loginForm", "registerForm", "resetForm"].forEach(id => {
       if ($(id)) $(id).classList.add("hidden");
     });
     if ($(mode)) $(mode).classList.remove("hidden");
@@ -1171,7 +1171,7 @@
 
   // ===== VIEW 4: LANÇAMENTOS =====
   function renderLancamentos() {
-    $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${state.deletedCount})`;
+    $("lcDeletedLabel").textContent = `Mostrar lançamentos excluídos (${state.deletedCount}) · retenção de 30 dias`;
     $("lcCountTitle").textContent = `${state.launchTotal} lançamento(s) encontrado(s)`;
     $("lcMonthPill").textContent = formatMonthLabel(state.month);
     $("lcPageLabel").textContent = `Página ${state.launchPage + 1}`;
@@ -1244,9 +1244,6 @@
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
       `<button class="btn btn-wa" type="button" id="mdlShareWa">WhatsApp</button>`
     ];
-    if (!item.deleted && isAdmin()) {
-      actions.push(`<button class="btn btn-secondary" type="button" id="mdlDownloadDay">Baixar planilha do dia</button>`);
-    }
     if (canEdit) {
       actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
     }
@@ -1267,12 +1264,6 @@
     $("mdlShareWa").onclick = () => {
       window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank", "noopener,noreferrer");
     };
-    if ($("mdlDownloadDay")) {
-      $("mdlDownloadDay").onclick = async () => {
-        state.dailyCompany = item.company || state.dailyCompany;
-        await downloadDayXlsx(item.date, $("mdlDownloadDay"), item.company);
-      };
-    }
     if ($("mdlEdit")) {
       $("mdlEdit").onclick = () => {
         $("detailModal").classList.add("hidden");
@@ -1321,18 +1312,18 @@
         <td>${esc(o.re)}</td>
         <td>
           <div class="cell-main">${esc(o.team)}</div>
-          <div class="cell-sub">${esc(o.companhia || "2ª Cia")}</div>
+          <div class="cell-sub">${esc(o.companhia || "A definir")}</div>
         </td>
         <td>${esc(o.email || "—")}</td>
         <td>
-          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : "Inativo"}</span>
+          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Pendente" : "Inativo"}</span>
         </td>
         <td>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
             <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
             <button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
-              ${o.active ? "Desativar" : "Reativar"}
+              ${o.active ? "Desativar" : o.pendingRegistration ? "Aprovar" : "Reativar"}
             </button>
           </div>
         </td>
@@ -1349,7 +1340,7 @@
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
     $("ofTeam").value = officer ? officer.team : "ADM";
-    if ($("ofCompany")) $("ofCompany").value = officer ? (officer.companhia || "2ª Cia") : "2ª Cia";
+    if ($("ofCompany")) $("ofCompany").value = officer ? officer.companhia : "2ª Cia";
     $("ofRole").value = officer ? officer.role : "Policial";
     $("ofPass").value = "";
 
@@ -1427,7 +1418,7 @@
     $("cpTitle").textContent = forced ? "Defina sua senha pessoal" : "Alterar minha senha";
     $("cpSub").textContent = forced
       ? "Você entrou com uma senha temporária. Cadastre sua nova senha para continuar."
-      : "Escolha uma nova senha com pelo menos 15 caracteres.";
+      : "Escolha uma nova senha com pelo menos 8 caracteres.";
     $("changePassModal").classList.remove("hidden");
   }
 
@@ -1509,7 +1500,7 @@
       }
     }
     const csv = action.endsWith("Csv");
-    const worker = new Worker("/workbook.worker.js?v=d1-escala",{type:"module"});
+    const worker = new Worker("/workbook.worker.js?v=d1-5",{type:"module"});
     try {
       const buffer = await new Promise((resolve,reject) => {
         worker.onmessage = ({data:response}) => response.error ? reject(new Error(response.error)) : resolve(response.workbook);
@@ -1570,6 +1561,39 @@
     // Login & Auth
     $("btnShowReset").onclick = () => switchAuthMode("resetForm");
     $("btnBackFromReset").onclick = () => switchAuthMode("loginForm");
+    $("btnShowRegister").onclick = () => {
+      switchAuthMode("registerForm");
+      $("regName").focus();
+    };
+    $("btnBackFromRegister").onclick = () => {
+      $("registerForm").reset();
+      switchAuthMode("loginForm");
+    };
+    $("registerForm").onsubmit = async (event) => {
+      event.preventDefault();
+      showAuthAlert("");
+      const email = $("regEmail").value.trim();
+      const password = $("regPass").value;
+      const confirmPassword = $("regConfirm").value;
+      if (!isPmEmail(email)) return showAuthAlert("Utilize o e-mail institucional da Polícia Militar.", "error");
+      if (password !== confirmPassword) return showAuthAlert("As senhas não conferem.", "error");
+      const button = $("btnRegister");
+      button.disabled = true;
+      try {
+        const re = $("regRe").value.trim();
+        const {registrationCode} = await apiCall("register", {
+          name: $("regName").value, re, email, password, confirmPassword
+        }, {skipAuth:true});
+        $("registerForm").reset();
+        switchAuthMode("loginForm");
+        $("loginRe").value = re;
+        showAuthAlert(`Cadastro recebido. Guarde este código e informe-o à administração pelo canal institucional: ${registrationCode}`, "info");
+      } catch (err) {
+        showAuthAlert(err.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    };
     $("loginForm").onsubmit = async (e) => {
       e.preventDefault();
       showAuthAlert("");
@@ -1967,10 +1991,15 @@
         const off = state.officers.find(o => o.id === toggleId);
         if (!off) return;
         const actionTxt = off.active ? "desativar" : "reativar";
-        if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
+        let registrationCode;
+        if (!off.active && off.pendingRegistration) {
+          if (!off.companhia || !off.team) return toast("Defina a companhia e a equipe em Editar cadastro.");
+          registrationCode = prompt(`Confirme a identidade de ${off.name} por um canal institucional já conhecido. Digite o código que o policial recebeu no cadastro.`)?.trim();
+          if (!registrationCode) return;
+        } else if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
         try {
-          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active });
-          toast(`Acesso ${off.active ? "desativado" : "reativado"}.`);
+          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active, registrationCode });
+          toast(`Acesso ${off.active ? "desativado" : "ativado"}.`);
           await refreshAllData();
         } catch (err) { toast(err.message); }
       }

@@ -4,6 +4,8 @@ import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {passwordHash} from '../server/password.mjs';
+import {purgeExpiredLaunches} from '../server/launch-retention.mjs';
+import {assembleWorkbook} from '../pages-dist/workbook.js';
 
 const origin = 'http://127.0.0.1';
 const secret = () => randomBytes(24).toString('base64url');
@@ -13,7 +15,7 @@ const volunteer = {re:'900998-0',password:secret()};
 const month = '2026-02';
 const date = month+'-18';
 const base = {company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',values:{r51:2,r111:0.25},
-  notes:'=Fórmula de teste',bo:[{bopc:'BO FICTÍCIO'}]};
+  notes:'=Fórmula de teste',bo:[{nature:'L12',vehicle:'T-FICTÍCIA',ticket:'00013',station:'DP FICTÍCIO',bopc:'BO FICTÍCIO'}]};
 
 test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha de auditoria', async t => {
   const mf = new Miniflare(convertV4MiniflareOptions({scriptPath:'pages-dist/_worker.js',modules:true,compatibilityDate:'2026-06-01',
@@ -67,6 +69,27 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('changePassword',{currentPassword:admin.password,newPassword:finalAdminPassword});
   assert.equal((await a('me')).user.mustChangePassword,false);
   assert.equal((await a('toggleOfficerActive',{id:admin.id,active:false},409)).code,'last_admin');
+  const applicant = {re:'900997-A',password:'Teste123',confirmPassword:'Teste123',name:'joão   fictício',
+    email:'cadastro@policiamilitar.sp.gov.br'};
+  await unauth('register',{...applicant,password:'Teste12',confirmPassword:'Teste12'},400);
+  await unauth('register',{...applicant,email:'externo@example.com'},400);
+  await unauth('register',{...applicant,confirmPassword:'Errado12'},400);
+  const {registrationCode} = await unauth('register',{...applicant,role:'Administrador',active:true});
+  await unauth('register',applicant,409);
+  await unauth('login',applicant,401);
+  const pending = (await a('listOfficers',{company:'ALL',search:applicant.re})).officers[0];
+  assert.equal(pending.name,'JOÃO FICTÍCIO');
+  assert.equal(pending.role,'Policial');
+  assert.equal(pending.active,false);
+  assert.equal(pending.pendingRegistration,true);
+  await a('toggleOfficerActive',{id:pending.id,active:true,registrationCode},400);
+  await a('saveOfficer',{...applicant,id:pending.id,role:'Policial',company:'4ª Cia',team:'ADM'});
+  await a('toggleOfficerActive',{id:pending.id,active:true},400);
+  await a('toggleOfficerActive',{id:pending.id,active:true,registrationCode:'X'.repeat(12)},409);
+  await a('toggleOfficerActive',{id:pending.id,active:true,registrationCode});
+  const registered = await client()('login',applicant);
+  assert.equal(registered.user.mustChangePassword,false);
+  assert.equal(registered.user.companhia,'4ª Cia');
   const details = {re:volunteer.re,password:volunteer.password,name:'POLICIAL FICTÍCIO',company:'2ª Cia',team:'ADM',
     email:'policial@policiamilitar.sp.gov.br',role:'Policial',rank:'Graduação teste',warName:'TESTE'};
   const {id} = await a('saveOfficer',details);
@@ -106,6 +129,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal(stats.groups[0].values.r51,7);
   assert.equal((await a('listLaunches',{month,includeDeleted:true})).total,3);
   await a('restoreLaunch',{id:launch.id});
+  assert.equal((await db.prepare('SELECT deleted_at FROM launches WHERE id=?').bind(launch.id).first()).deleted_at,null);
   assert.equal((await a('getLaunchSummary',{month})).groups[0].values.r51,11);
   assert.equal((await a('listDailySheets',{month,company:'2ª Cia'})).days[0].totalCount,3);
 
@@ -133,6 +157,24 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/diaria.xlsx',Buffer.from(daily.base64,'base64'));
   await writeFile('test-results/mensal.xlsx',Buffer.from(monthly.base64,'base64'));
+  const crowdedBo = Array.from({length:12},(_,i) => ({...base,bo:Array.from({length:50},(_,n) =>
+    ({nature:'L12',ticket:'OCORRÊNCIA-'+(50*i+n)}))}));
+  const dailyModel = (await readFile('templates/RDA_MODELO_2CIA.xlsx')).toString('base64');
+  await writeFile('test-results/diaria-bo-volume.xlsx',await assembleWorkbook({period:date,company:'2ª Cia',
+    items:crowdedBo,model:dailyModel}));
+
+  const cleanupTime = Date.now();
+  const cutoff = cleanupTime - 30 * 86400000;
+  const old = randomUUID(), recent = randomUUID(), active = randomUUID();
+  for (const [fixtureId,deleted,timestamp] of [[old,1,cutoff],[recent,1,cutoff+1],[active,0,cutoff-1]]) {
+    await db.prepare('INSERT INTO launches(id,day,re,data,deleted,deleted_at) VALUES(?,?,?,?,?,?)')
+      .bind(fixtureId,date,admin.re,JSON.stringify(base),deleted,new Date(timestamp).toISOString()).run();
+  }
+  assert.equal(await purgeExpiredLaunches(db,cleanupTime),1);
+  assert.equal(await purgeExpiredLaunches(db,cleanupTime),0);
+  for (const [fixtureId,expected] of [[old,false],[recent,true],[active,true]]) {
+    assert.equal(Boolean(await db.prepare('SELECT id FROM launches WHERE id=?').bind(fixtureId).first()),expected);
+  }
 
   const audit = (await a('listAudit')).entries.map(event => event.action);
   for (const action of ['auth.login','launch.create','launch.update','launch.delete','launch.restore','export.exportDayXlsx']) {

@@ -9,13 +9,13 @@ const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
 const authCookie = '__Host-rda-session';
 const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
 const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password';
+const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password,registration_hash IS NOT NULL AS pending_registration';
 
 function officerView(row) {
   return {
     id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
     team:row.team, email:row.email, role:row.role, active:Boolean(row.active),
-    mustChangePassword:Boolean(row.must_change_password), createdAt:row.created_at,
+    mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration), createdAt:row.created_at,
     updatedAt:row.updated_at, lastAccess:row.last_access
   };
 }
@@ -93,7 +93,7 @@ async function authenticate(db,request) {
 
 function validOfficer(p,self=false) {
   const person = {
-    name:trim(p.name,160).replace(/\s+/g,' '), email:trim(p.email,160).toLowerCase(),
+    name:trim(p.name,160).replace(/\s+/g,' ').toLocaleUpperCase('pt-BR'), email:trim(p.email,160).toLowerCase(),
     warName:trim(p.warName,80), rank:trim(p.rank,80)
   };
   if (person.name.length < 5 || !EMAIL.test(person.email)) {
@@ -108,9 +108,30 @@ function validOfficer(p,self=false) {
   return person;
 }
 
-const passwordRule = 'A senha deve ter pelo menos 15 caracteres e no máximo 512 bytes.';
+const passwordRule = 'A senha deve ter pelo menos 8 caracteres e no máximo 512 bytes.';
 const revoke = (db,id,except='') => db.prepare('UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL AND token_hash<>?')
   .bind(Date.now(),id,except);
+
+async function registerOfficer(db,p,request,env) {
+  await limit(db,request,env,'register-ip',12,15);
+  const re = normalizeRe(p.re);
+  if (!RE.test(re)) throw new ApiFault('Informe o RE com dígito.');
+  await limit(db,request,env,'register-re',5,15,re);
+  const {name,email} = validOfficer(p,true);
+  if (!validPassword(p.password)) throw new ApiFault(passwordRule);
+  if (p.password !== p.confirmPassword) throw new ApiFault('As senhas não conferem.');
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const registrationCode = randomSecret().slice(0,12);
+  await db.batch([
+    db.prepare(`INSERT INTO officers(id,re,name,company,team,email,role,active,password_hash,
+      must_change_password,created_at,updated_at,registration_hash)
+      VALUES(?,?,?,'','',?,'Policial',0,?,0,?,?,?)`)
+      .bind(id,re,name,email,await passwordHash(p.password),now,now,await hashToken(registrationCode)),
+    audit(db,null,'officer.register',id)
+  ]);
+  return ok({registrationCode});
+}
 
 async function officerAction(db,p,auth,headers) {
   const {user,row,token} = auth;
@@ -148,7 +169,8 @@ async function officerAction(db,p,auth,headers) {
     return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});
   }
   if (action === 'listOfficers') {
-    const company = trim(p.company), team = trim(p.team), query = searchable(trim(p.search,160));
+    const company = p.company === 'ALL' ? '' : trim(p.company);
+    const team = trim(p.team), query = searchable(trim(p.search,160));
     const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE (?='' OR company=?) AND (?='' OR team=?)
       ORDER BY name,re`).bind(company,company,team,team).all();
     return ok({officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
@@ -187,18 +209,38 @@ async function officerAction(db,p,auth,headers) {
     await db.batch(changes);
     return ok({id});
   }
-  await getOfficer(db,id);
+  const target = await getOfficer(db,id);
   if (action === 'toggleOfficerActive') {
     if (typeof p.active !== 'boolean') throw new ApiFault('Informe se o acesso deve ficar ativo.');
-    await db.batch([
-      db.prepare('UPDATE officers SET active=?,updated_at=? WHERE id=?').bind(Number(p.active),now,id),
-      revoke(db,id), audit(db,user.id,p.active ? 'officer.activate' : 'officer.deactivate',id)
+    let registrationProof = '';
+    if (p.active) {
+      if (!companies.includes(target.company) || !schema.equipesDaCompanhia(target.company).includes(target.team)) {
+        throw new ApiFault('Defina a companhia e a equipe no cadastro antes de ativar.');
+      }
+      if (target.pending_registration) {
+        if (!/^[\w-]{12}$/.test(p.registrationCode ?? '')) {
+          throw new ApiFault('Informe o código de cadastro recebido pelo policial.');
+        }
+        registrationProof = await hashToken(p.registrationCode);
+      }
+    }
+    const [change] = await db.batch([
+      db.prepare(`UPDATE officers SET active=?,updated_at=?,registration_hash=CASE WHEN ?=1 THEN NULL ELSE registration_hash END
+        WHERE id=? AND updated_at=? AND active<>? AND (?=0 OR registration_hash IS NULL OR registration_hash=?)`)
+        .bind(Number(p.active),now,Number(p.active),id,target.updated_at,Number(p.active),Number(p.active),registrationProof),
+      db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL
+        AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=? AND active=?)`)
+        .bind(Date.now(),id,id,now,Number(p.active)),
+      db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+        SELECT ?,?,id FROM officers WHERE id=? AND updated_at=? AND active=?`)
+        .bind(user.id,p.active ? 'officer.activate' : 'officer.deactivate',id,now,Number(p.active))
     ]);
+    if (!change.meta.changes) throw new ApiFault('Código inválido ou cadastro alterado. Confira e tente novamente.',409);
     return ok();
   }
   if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
   await db.batch([
-    db.prepare('UPDATE officers SET password_hash=?,must_change_password=1,password_expires=?,updated_at=? WHERE id=?')
+    db.prepare('UPDATE officers SET password_hash=?,must_change_password=1,password_expires=?,updated_at=?,registration_hash=NULL WHERE id=?')
       .bind(await passwordHash(p.newPassword),Date.now()+TEMP_TIME,now,id),
     revoke(db,id), audit(db,user.id,'officer.password.reset',id)
   ]);

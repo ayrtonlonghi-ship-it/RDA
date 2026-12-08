@@ -30,7 +30,15 @@ assert cells['E51'].findtext('{*}f') == 'SUM(C51:D51)'
 assert float(cells['E51'].findtext('{*}v')) == 11
 assert float(cells['D51'].findtext('{*}v')) == 5
 assert cells['B1'].findtext('.//{*}t') == 'DATA: 18/02/2026'
-assert any(c.findtext('.//{*}t') == 'BO FICTÍCIO' for c in cells.values())
+expected_bo = 'L12 · T-FICTÍCIA · 00013 · DP FICTÍCIO · BO FICTÍCIO'
+for row in (132, 133):
+    assert cells[f'B{row}'].findtext('.//{*}t') == expected_bo
+    for col in 'CDE':
+        assert cells.get(f'{col}{row}') is None or cells[f'{col}{row}'].findtext('.//{*}t') is None
+with ZipFile(daily) as book:
+    styles = ET.fromstring(book.read('xl/styles.xml')).find('{*}cellXfs')
+    assert len(styles) == int(styles.get('count'))
+    assert styles[int(cells['B132'].get('s'))].find('{*}alignment').get('wrapText') == '1'
 rda_template = Path('templates/RDA_MODELO_2CIA.xlsx')
 source,_ = read_sheet(rda_template,1)
 assert [m.attrib for m in source.findall('.//{*}mergeCell')] == [m.attrib for m in daily_sheet.findall('.//{*}mergeCell')]
@@ -43,6 +51,14 @@ assert cells['D51'].findtext('{*}f') == "SUM('01:31'!D51)"
 assert float(cells['D51'].findtext('{*}v')) == 11
 _,cells = read_sheet(monthly,19)
 assert float(cells['D51'].findtext('{*}v')) == 11
+assert cells['B132'].findtext('.//{*}t') == expected_bo
+overflow = base/'diaria-bo-volume.xlsx'
+with ZipFile(overflow) as book:
+    assert book.testzip() is None
+    names = [sheet.get('name') for sheet in ET.fromstring(book.read('xl/workbook.xml')).find('{*}sheets')]
+    assert names[-2:] == ['BO e BOPM','Lançamentos']
+_,full_bo = read_sheet(overflow,26)
+assert full_bo['C601'].findtext('.//{*}t') == 'L12 · OCORRÊNCIA-599'
 for file,sheets in [('preview-diaria.xlsx',25),('preview-mensal.xlsx',43),('amostra-3200.xlsx',43)]:
     path = base/file
     if path.exists():
