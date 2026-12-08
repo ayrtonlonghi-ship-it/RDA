@@ -19,6 +19,7 @@ try {
     await page.goto(url);
     page.setDefaultTimeout(12000);
     await page.locator('#loginForm').waitFor();
+    assert.equal(await page.locator('#authUnitTitle').innerText(),'RDA');
     await page.locator('#btnShowRegister').click();
     await page.locator('#registerForm').waitFor();
     await page.locator('#regName').fill('policial fictício');
@@ -92,13 +93,20 @@ try {
       await page.locator('[data-view="policiais"]').click();
       await page.locator('#btnOpenOfficerImport').click();
       await page.locator('#officerCsv').waitFor();
+      let importedRe;
       if (width === 1366) {
         const suffix = Math.floor(Math.random()*900+100);
         const re1 = `970${suffix}-0`, re2 = `971${suffix}-0`;
+        importedRe = re1;
+        const modelDownload = page.waitForEvent('download');
+        await page.locator('#btnOfficerImportModel').click();
+        const template = await readFile(await (await modelDownload).path(),'utf8');
+        assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia;equipe;perfil');
         await page.locator('#officerCsv').setInputFiles({
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
-            `nome;re;email;companhia;equipe;posto;telefone\n"José Fictício";${re1};teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Sd PM;(11) 90000-0100\nMaria Fictícia;${re2};outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Cb PM;\n`)
+            `${template.trim()}\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Policial\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Administrador\n`)
         });
+        page.once('dialog',dialog=>dialog.accept());
         await page.locator('#btnImportOfficers').click();
         await page.locator('#officerImportStatus').getByText(/2 cadastro\(s\) criado/).waitFor();
         const waitingFile = page.waitForEvent('download');
@@ -111,7 +119,14 @@ try {
       }
       await page.locator('#btnCloseOfficerImport').click();
       if (width === 1366) {
-        await page.locator('#officersBody a[href="https://wa.me/5511900000100"]').first().waitFor();
+        const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
+        await imported.locator('a[href="https://wa.me/5511900000100"]').waitFor();
+        await imported.getByRole('button',{name:'Editar cadastro'}).click();
+        assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
+        await page.locator('#officerModal [data-close-modal]').click();
+        page.once('dialog',dialog=>dialog.accept(importedRe));
+        await imported.getByRole('button',{name:'Excluir cadastro'}).click();
+        await imported.waitFor({state:'detached'});
       }
       await page.locator('#btnOpenNewOfficer').waitFor();
       await page.locator('#btnOpenNewOfficer').click();

@@ -158,7 +158,7 @@
   }
   function leavePublic() {
     document.body.classList.remove("pub-mode");
-    document.title = "RDA - 2ª CIA | 1º BPTran";
+    document.title = "RDA | 1º BPTran";
   }
   function syncWithHash() {
     if (location.hash.toLowerCase() === HASH) enterPublic();

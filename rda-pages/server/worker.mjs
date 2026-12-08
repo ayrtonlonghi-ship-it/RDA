@@ -1,7 +1,8 @@
 const downloads = new Set(['exportDayXlsx','exportMonthlyXlsx','exportDayCsv','exportMonthCsv']);
 const adminOnly = new Set([...downloads,'listDailySheets','listOfficers','getMonthlyInfo','getLaunchSummary',
-  'saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
-const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail']);
+  'saveOfficer','importOfficers','toggleOfficerActive','deleteOfficer','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
+const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','importOfficers','toggleOfficerActive',
+  'deleteOfficer','adminResetPassword','confirmRecoveryEmail']);
 const dayPattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ok = data => ({ok:true,...data});
@@ -58,7 +59,8 @@ async function api(p, db, request, env, headers, ctx) {
     case 'listDailySheets': return listDailySheets(db,p);
     case 'listAudit': {
       const cursor = Number.isSafeInteger(p.before) && p.before > 0 ? p.before : Number.MAX_SAFE_INTEGER;
-      const {results} = await db.prepare(`SELECT a.id,a.occurred_at,a.action,a.subject_id,o.re AS actor
+      const {results} = await db.prepare(`SELECT a.id,a.occurred_at,a.action,a.subject_id,
+        CASE WHEN o.deleted_at IS NULL THEN o.re ELSE 'Cadastro excluído' END AS actor
         FROM audit_logs a LEFT JOIN officers o ON a.actor_id=o.id WHERE a.id<? ORDER BY a.id DESC LIMIT 51`)
         .bind(cursor).all();
       const more = results.length > 50;
@@ -129,6 +131,9 @@ export default {
       if (cause instanceof ApiFault) return Response.json(error(cause.message,cause.code),{status:cause.status,headers});
       if (String(cause.message).includes('last_admin')) {
         return Response.json(error('Mantenha pelo menos um administrador ativo.','last_admin'),{status:409,headers});
+      }
+      if (String(cause.message).includes('officer_deleted')) {
+        return Response.json(error('Cadastro não encontrado.','officer_deleted'),{status:404,headers});
       }
       if (String(cause.message).includes('UNIQUE constraint failed: officers.re')) {
         return Response.json(error('Já existe cadastro com esse RE.','duplicate_re'),{status:409,headers});

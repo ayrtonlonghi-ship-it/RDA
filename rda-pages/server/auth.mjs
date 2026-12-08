@@ -158,7 +158,9 @@ async function importOfficers(db,p,actor) {
   const records = p.officers.map((entry,index) => {
     try {
       if (!UUID.test(entry?.id ?? '') || !validPassword(entry.password)) throw new ApiFault('Credencial provisória inválida.');
-      return {...validOfficer({...entry,role:USER}),id:entry.id,password:entry.password};
+      const role = entry.role || USER;
+      if (role === ADMIN && p.confirmAdministrators !== true) throw new ApiFault('Confirme os perfis de administrador do arquivo.');
+      return {...validOfficer({...entry,role}),id:entry.id,password:entry.password};
     } catch (cause) {
       if (cause instanceof ApiFault) throw new ApiFault(`Registro ${index+1}. ${cause.message}`);
       throw cause;
@@ -175,8 +177,8 @@ async function importOfficers(db,p,actor) {
     return [
       db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,
         password_expires,created_at,updated_at,recovery_email,phone)
-        VALUES(?,?,?,?,?,?,?,?,'Policial',?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
-        .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
+        .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,person.role,
           hash,expires,now,now,p.confirmEmails === true ? person.email : null,person.phone ?? ''),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.import',id
         FROM officers WHERE id=? AND password_hash=?`).bind(actor,person.id,hash)
@@ -191,6 +193,26 @@ async function importOfficers(db,p,actor) {
   }));
   const issued = [...records.filter((_,index)=>result[2*index].results.length).map(person=>person.id),...retries.filter(Boolean)];
   return ok({issued});
+}
+
+async function deleteOfficer(db,p,user,target,now) {
+  if (target.id === user.id) throw new ApiFault('Use outro administrador para excluir este cadastro.',403);
+  if (normalizeRe(p.confirmationRe) !== target.re) throw new ApiFault('Digite o RE do cadastro para confirmar a exclusão.');
+  const [result] = await db.batch([
+    db.prepare(`UPDATE officers SET re='excluido:'||id,name='Cadastro excluído',war_name='',rank='',
+      company='',team='',email='',phone='',active=0,role='Policial',password_hash='',
+      must_change_password=0,password_expires=NULL,recovery_email=NULL,registration_hash=NULL,
+      last_access=NULL,updated_at=?,deleted_at=? WHERE id=? AND re=? AND deleted_at IS NULL RETURNING id`)
+      .bind(now,now,target.id,target.re),
+    db.prepare(`UPDATE launches SET officer_id=? WHERE re=? AND officer_id IS NULL AND public_key IS NULL
+      AND EXISTS(SELECT 1 FROM officers WHERE id=? AND deleted_at=?)`).bind(target.id,target.re,target.id,now),
+    db.prepare(`DELETE FROM sessions WHERE officer_id=? AND EXISTS(SELECT 1 FROM officers WHERE id=? AND deleted_at=?)`)
+      .bind(target.id,target.id,now),
+    db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+      SELECT ?,'officer.delete',id FROM officers WHERE id=? AND deleted_at=?`).bind(user.id,target.id,now)
+  ]);
+  if (!result.results.length) throw new ApiFault('O cadastro foi alterado. Atualize a lista e tente novamente.',409);
+  return ok();
 }
 
 async function officerAction(db,p,auth,headers) {
@@ -231,7 +253,7 @@ async function officerAction(db,p,auth,headers) {
   if (action === 'listOfficers') {
     const company = p.company === 'ALL' ? '' : trim(p.company);
     const team = trim(p.team), query = searchable(trim(p.search,160));
-    const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE (?='' OR company=?) AND (?='' OR team=?)
+    const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE deleted_at IS NULL AND (?='' OR company=?) AND (?='' OR team=?)
       ORDER BY name,re`).bind(company,company,team,team).all();
     return ok({officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
   }
@@ -271,6 +293,7 @@ async function officerAction(db,p,auth,headers) {
     return ok({id});
   }
   const target = await getOfficer(db,id);
+  if (action === 'deleteOfficer') return deleteOfficer(db,p,user,target,now);
   if (action === 'confirmRecoveryEmail') {
     const email = trim(p.email,160).toLowerCase();
     if (!target.active || !EMAIL.test(email) || email !== target.email) {
@@ -324,7 +347,7 @@ async function officerAction(db,p,auth,headers) {
 }
 
 async function getOfficer(db,id) {
-  const row = UUID.test(id ?? '') && await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(id).first();
+  const row = UUID.test(id ?? '') && await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=? AND deleted_at IS NULL').bind(id).first();
   if (!row) throw new ApiFault('Cadastro não encontrado.',404);
   return row;
 }

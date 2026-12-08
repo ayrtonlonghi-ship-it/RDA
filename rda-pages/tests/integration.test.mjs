@@ -211,6 +211,37 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await a('listLaunches',{month:'2026-01'})).total,3200);
   const large = await a('exportMonthlyXlsx',{month:'2026-01'});
   await writeFile('test-results/amostra-3200.xlsx',Buffer.from(large.base64,'base64'));
+
+  const employee = client();
+  await employee('login',{re:volunteer.re,password:temporary});
+  const lastPassword = secret();
+  await employee('changePassword',{currentPassword:temporary,newPassword:lastPassword});
+  await employee('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
+  await a('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
+  await a('deleteOfficer',{id,confirmationRe:admin.re},400);
+  const legacyId = randomUUID();
+  const legacy = {...base,id:legacyId,responsavelRe:volunteer.re,responsavelNome:'POLICIAL FICTÍCIO',version:1};
+  await db.prepare('INSERT INTO launches(id,day,re,data) VALUES(?,?,?,?)')
+    .bind(legacy.id,date,volunteer.re,JSON.stringify(legacy)).run();
+  await a('confirmRecoveryEmail',{id,email:details.email});
+  await db.prepare('INSERT INTO password_recovery VALUES(?,?,?,?)').bind(id,'ticket-ficticio',Date.now(),Date.now()+60000).run();
+  await a('deleteOfficer',{id,confirmationRe:volunteer.re});
+  await employee('me',{},401);
+  await employee('login',{re:volunteer.re,password:lastPassword},401);
+  assert.equal((await a('listOfficers',{search:volunteer.re})).officers.length,0);
+  await a('toggleOfficerActive',{id,active:true},404);
+  assert.equal(await db.prepare('SELECT 1 FROM password_recovery WHERE officer_id=?').bind(id).first(),null);
+  const tombstone = await db.prepare('SELECT active,password_hash,email,phone,deleted_at FROM officers WHERE id=?').bind(id).first();
+  assert.deepEqual([tombstone.active,tombstone.password_hash,tombstone.email,tombstone.phone],[0,'','','']);
+  assert.ok(tombstone.deleted_at);
+  assert.equal((await db.prepare('SELECT officer_id FROM launches WHERE id=?').bind(legacyId).first()).officer_id,id);
+  assert.equal((await a('listLaunches',{month})).launches.find(row=>row.id===launch.id).responsavelRe,volunteer.re);
+  assert.ok((await a('listAudit')).entries.some(event=>event.action==='officer.delete' && event.subject_id===id));
+  await a('saveOfficer',details);
+  const replacement = client();
+  await replacement('login',volunteer);
+  await replacement('changePassword',{currentPassword:volunteer.password,newPassword:secret()});
+  assert.equal((await replacement('listLaunches',{month})).total,0);
   const bad = client();
   for (let i=0;i<8;i++) await bad('login',{re:'900996-0',password:secret()},401);
   await bad('login',{re:'900996-0',password:secret()},429);
