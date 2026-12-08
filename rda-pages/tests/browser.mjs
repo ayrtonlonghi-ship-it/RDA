@@ -71,6 +71,7 @@ try {
       await detailsLink.click();
       await page.locator('#detailModal').waitFor();
       assert.equal(await page.locator('#mdlDownloadDay').count(),0);
+      await page.locator('#mdlCopyWa').waitFor();
       assert.equal(await page.locator('#mdlFlagReview').count(),0);
       assert.equal(await page.locator('[data-view="auditoria"]').count(),0);
       await page.locator('#detailModal [data-close-modal]').click();
@@ -127,6 +128,14 @@ try {
       await page.locator('#formLaunchWarnings').getByText(/Início e fim são iguais/).waitFor();
       await page.locator('#fEndTime').fill('06:00');
       assert.equal(await page.locator('#formLaunchWarnings li').count(),0);
+      assert.equal(await page.locator('#btnCopyWhats').count(),0);
+      await page.locator('#btnAddBo').click();
+      const bo = page.locator('.bo-row').last();
+      await bo.getByLabel('Natureza',{exact:true}).fill('L-12');
+      await bo.getByLabel('BOPC',{exact:true}).fill('QR3947');
+      assert.equal(await bo.getByLabel('Natureza',{exact:true}).inputValue(),'L-12');
+      assert.equal(await bo.getByLabel('BOPC',{exact:true}).inputValue(),'QR3947');
+      assert.ok(await bo.evaluate(el=>el.getBoundingClientRect().right <= innerWidth + 1));
       await page.screenshot({path:'test-results/painel-'+width+'.png'});
       if (width === 1366) {
         await page.locator('[data-view="planilhas"]').click();

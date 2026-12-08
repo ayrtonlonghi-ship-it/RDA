@@ -1070,8 +1070,12 @@
           <input class="input" data-bo-field="ticket" type="text" placeholder="Ex.: 05359" value="${esc(b.ticket || "")}" />
         </div>
         <div class="field-group">
-          <label class="field-label">Natureza / BOPC</label>
-          <input class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12 ou BOPC QR3947" value="${esc(b.nature || "")}" />
+          <label class="field-label" for="boNature-${i}">Natureza</label>
+          <input id="boNature-${i}" class="input" data-bo-field="nature" type="text" placeholder="Ex.: L-12" value="${esc(b.nature || "")}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="boBopc-${i}">BOPC</label>
+          <input id="boBopc-${i}" class="input" data-bo-field="bopc" type="text" placeholder="Ex.: QR3947" value="${esc(b.bopc || "")}" />
         </div>
         <div class="field-group">
           <label class="field-label">DP / Destino</label>
@@ -2039,7 +2043,7 @@
     });
 
     $("btnAddBo").onclick = () => {
-      state.formBos.push({ vehicle: "", ticket: "", nature: "", station: "" });
+      state.formBos.push({ vehicle: "", ticket: "", nature: "", station: "", bopc: "" });
       renderBoRows();
       saveDraft();
     };
@@ -2078,29 +2082,6 @@
     $("btnCancelEdit").onclick = () => {
       state.editingLaunch = null;
       setView("lancamentos");
-    };
-
-    $("btnCopyWhats").onclick = async () => {
-      const op = $("fOperation").value;
-      const tmp = {
-        version: state.editingLaunch ? state.editingLaunch.version + 1 : 1,
-        date: $("fDate").value,
-        team: $("fTeam").value,
-        shift: $("fShift").value,
-        operation: op,
-        startTime: $("fStartTime").value,
-        endTime: $("fEndTime").value,
-        location: $("fLocation").value.trim(),
-        area: $("fArea").value.trim(),
-        osNumber: $("fOsNumber").value.trim(),
-        notes: $("fNotes").value.trim(),
-        bo: state.formBos,
-        values: collectCleanValues(op, $("fTeam").value),
-        responsavelNome: state.user ? state.user.name : "",
-        responsavelRe: state.user ? state.user.re : ""
-      };
-      await copyToClipboard(buildWhatsappText(tmp));
-      toast("Texto copiado para WhatsApp.");
     };
 
     $("launchForm").onsubmit = async (e) => {
