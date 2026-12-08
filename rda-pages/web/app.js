@@ -1401,7 +1401,7 @@
 
   const importOfficerColumns = ["nome","re","email","companhia","equipe"];
   const optionalOfficerColumns = ["nome de guerra","posto ou graduação","telefone","perfil"];
-  const importOfficerHeaders = ["nome","nome de guerra","posto ou graduação","re","telefone","email","companhia","equipe","perfil"];
+  const importOfficerHeaders = ["nome","nome de guerra","posto ou graduação","re","telefone","email","companhia","equipe"];
   const importHeaderAliases = {"nome completo":"nome","nome_de_guerra":"nome de guerra","posto":"posto ou graduação",
     "posto ou graduacao":"posto ou graduação","e-mail":"email","e-mail para recuperação":"email",
     "identificação funcional":"re"};
@@ -1436,7 +1436,6 @@
       const company = listaCompanhias().find(entry=>norm(entry.nome)===norm(row.companhia))?.nome;
       const team = company && equipesDe(company).find(value=>norm(value)===norm(row.equipe));
       const rank = row["posto ou graduação"] && SCHEMA.POSTOS_PM.find(value=>norm(value)===norm(row["posto ou graduação"]));
-      const role = ["Policial","Administrador"].find(value=>norm(value)===norm(row.perfil || "Policial"));
       const phone = row.telefone || "";
       const digits = phone.replace(/\D/g,"");
       const localPhone = digits.length>11 && digits.startsWith("55") ? digits.slice(2) : digits;
@@ -1445,7 +1444,7 @@
           !company || !team) {
         throw new Error(`Registro ${index+1} inválido. Confira o nome, o RE, o e-mail institucional, a companhia e a equipe.`);
       }
-      if ((row["posto ou graduação"] && !rank) || !role) throw new Error(`Registro ${index+1}. Confira o posto, a graduação ou o perfil.`);
+      if (row["posto ou graduação"] && !rank) throw new Error(`Registro ${index+1}. Confira o posto ou a graduação.`);
       if (phone && (phone.length>36 || !/^\+?[\d() .-]+$/.test(phone) || !/^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(localPhone))) {
         throw new Error(`Registro ${index+1}. Informe um telefone brasileiro com DDD.`);
       }
@@ -1453,20 +1452,19 @@
       unique.add(re);
       const password = Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>byte.toString(16).padStart(2,"0")).join("");
       return {id:crypto.randomUUID(),name:row.nome.toUpperCase(),re,email:row.email.toLowerCase(),
-        company,team,rank,warName:row["nome de guerra"],phone,role,password};
+        company,team,rank,warName:row["nome de guerra"],phone,password};
     });
   }
 
   function bindOfficerImport() {
     const csv = $("officerCsv"), button = $("btnImportOfficers"), status = $("officerImportStatus");
     const download = $("btnOfficerImportPasswords"), emails = $("officerImportConfirmEmails");
-    let imported = [], pending = [], ignored = [], saved = false, confirmed = false, confirmAdministrators = false;
+    let imported = [], pending = [], ignored = [], saved = false, confirmed = false;
     const clear = () => {
       imported = [];
       pending = [];
       ignored = [];
       saved = false;
-      confirmAdministrators = false;
       $("officerImportForm").reset();
       button.disabled = csv.disabled = emails.disabled = false;
       download.classList.add("hidden");
@@ -1503,18 +1501,14 @@
       try {
         if (!pending.length) {
           if (csv.files[0].size > 262144) throw new Error("O CSV deve ter até 256 KB.");
-          const records = readOfficerCsv(await csv.files[0].text());
-          const administrators = records.filter(person=>person.role==="Administrador");
-          if (administrators.length && !confirm(`Confirma o perfil Administrador para os REs ${administrators.map(person=>person.re).join(", ")}?`)) return;
-          confirmAdministrators = administrators.length > 0;
-          pending = records;
+          pending = readOfficerCsv(await csv.files[0].text());
           confirmed = emails.checked;
           csv.disabled = emails.disabled = true;
         }
         while (pending.length) {
           const batch = pending.slice(0,15);
           status.textContent = `Processando. ${imported.length} cadastrados e ${ignored.length} ignorados até agora.`;
-          const {issued} = await apiCall("importOfficers",{officers:batch,confirmEmails:confirmed,confirmAdministrators});
+          const {issued} = await apiCall("importOfficers",{officers:batch,confirmEmails:confirmed});
           const added = new Set(issued);
           imported.push(...batch.filter(person=>added.has(person.id)));
           ignored.push(...batch.filter(person=>!added.has(person.id)).map(person=>person.re));

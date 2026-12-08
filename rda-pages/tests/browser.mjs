@@ -101,12 +101,11 @@ try {
         const modelDownload = page.waitForEvent('download');
         await page.locator('#btnOfficerImportModel').click();
         const template = await readFile(await (await modelDownload).path(),'utf8');
-        assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia;equipe;perfil');
+        assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia;equipe');
         await page.locator('#officerCsv').setInputFiles({
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
-            `${template.trim()}\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Policial\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Administrador\n`)
+            `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Administrador\n`)
         });
-        page.once('dialog',dialog=>dialog.accept());
         await page.locator('#btnImportOfficers').click();
         await page.locator('#officerImportStatus').getByText(/2 cadastro\(s\) criado/).waitFor();
         const waitingFile = page.waitForEvent('download');
@@ -123,6 +122,7 @@ try {
         await imported.locator('a[href="https://wa.me/5511900000100"]').waitFor();
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
+        assert.equal(await page.locator('#ofRole').inputValue(),'Policial');
         await page.locator('#officerModal [data-close-modal]').click();
         page.once('dialog',dialog=>dialog.accept(importedRe));
         await imported.getByRole('button',{name:'Excluir cadastro'}).click();

@@ -158,9 +158,7 @@ async function importOfficers(db,p,actor) {
   const records = p.officers.map((entry,index) => {
     try {
       if (!UUID.test(entry?.id ?? '') || !validPassword(entry.password)) throw new ApiFault('Credencial provisória inválida.');
-      const role = entry.role || USER;
-      if (role === ADMIN && p.confirmAdministrators !== true) throw new ApiFault('Confirme os perfis de administrador do arquivo.');
-      return {...validOfficer({...entry,role}),id:entry.id,password:entry.password};
+      return {...validOfficer({...entry,role:USER}),id:entry.id,password:entry.password};
     } catch (cause) {
       if (cause instanceof ApiFault) throw new ApiFault(`Registro ${index+1}. ${cause.message}`);
       throw cause;
