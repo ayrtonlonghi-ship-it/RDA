@@ -149,6 +149,7 @@ textarea {
   max-height: 108px;
   object-fit: contain;
   justify-self: center;
+  filter: drop-shadow(0 0 .65px #fffbe4) drop-shadow(0 0 1.4px #fff9db);
 }
 
 .text-btn {
