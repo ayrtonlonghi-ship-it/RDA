@@ -1365,6 +1365,116 @@
     $("officerModal").classList.remove("hidden");
   }
 
+  const importOfficerColumns = ["nome","re","email","companhia","equipe"];
+
+  function readOfficerCsv(source) {
+    const lines = source.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/).filter(line => line.trim());
+    const header = lines.shift() || "";
+    const separator = header.includes(";") ? ";" : ",";
+    const delimiter = new RegExp(separator + '(?=(?:[^"]*"[^"]*")*[^"]*$)');
+    function cells(line) {
+      return line.split(delimiter).map(raw => {
+        const value = raw.trim();
+        if (!value.includes('"')) return value;
+        if (!/^"(?:[^"]|"")*"$/.test(value)) throw new Error("O CSV contém aspas inválidas.");
+        return value.slice(1,-1).replaceAll('""','"').trim();
+      });
+    }
+    const headers = cells(header).map(label => label.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase());
+    if (headers.length !== importOfficerColumns.length || importOfficerColumns.some(column=>!headers.includes(column))) {
+      throw new Error("Use as cinco colunas do modelo CSV disponível nesta tela.");
+    }
+    if (!lines.length || lines.length > 1000) throw new Error("O arquivo deve conter de 1 a 1.000 policiais.");
+    const unique = new Set();
+    return lines.map((line,index)=>{
+      const values = cells(line);
+      const row = Object.fromEntries(headers.map((key,i)=>[key,values[i] || ""]));
+      const re = row.re.toUpperCase().replace(/^(\d{6})([A-Z0-9])$/,"$1-$2");
+      if (values.length !== headers.length || row.nome.length < 5 || !/^\d{6}-[0-9A-Z]$/.test(re) ||
+          !/^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(row.email) ||
+          !listaCompanhias().some(company=>company.nome===row.companhia) ||
+          !equipesDe(row.companhia).includes(row.equipe)) {
+        throw new Error(`Registro ${index+1} inválido. Confira o nome, o RE, o e-mail institucional, a companhia e a equipe.`);
+      }
+      if (unique.has(re)) throw new Error(`Registro ${index+1} com RE repetido no arquivo.`);
+      unique.add(re);
+      const password = Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>byte.toString(16).padStart(2,"0")).join("");
+      return {id:crypto.randomUUID(),name:row.nome.toUpperCase(),re,email:row.email.toLowerCase(),
+        company:row.companhia,team:row.equipe,password};
+    });
+  }
+
+  function bindOfficerImport() {
+    const csv = $("officerCsv"), button = $("btnImportOfficers"), status = $("officerImportStatus");
+    const download = $("btnOfficerImportPasswords"), emails = $("officerImportConfirmEmails");
+    let imported = [], pending = [], ignored = [], saved = false, confirmed = false;
+    const clear = () => {
+      imported = [];
+      pending = [];
+      ignored = [];
+      saved = false;
+      $("officerImportForm").reset();
+      button.disabled = csv.disabled = emails.disabled = false;
+      download.classList.add("hidden");
+      status.textContent = "";
+    };
+    $("btnOpenOfficerImport").onclick = () => {
+      clear();
+      $("officerImportModal").classList.remove("hidden");
+      csv.focus();
+    };
+    $("btnCloseOfficerImport").onclick = () => {
+      if (pending.length && button.disabled) return;
+      if (imported.length && !saved && !confirm("Fechar sem baixar as senhas provisórias? Elas só aparecem nesta importação.")) return;
+      clear();
+      $("officerImportModal").classList.add("hidden");
+    };
+    $("btnOfficerImportModel").onclick = () => triggerDownload(new Blob([
+      "\uFEFF"+importOfficerColumns.join(";")+"\r\n"
+    ],{type:"text/csv;charset=utf-8"}),"modelo-policiais-rda.csv");
+    download.onclick = () => {
+      const header = ["nome","re","email","senha provisória"];
+      const rows = imported.map(({name,re,email,password})=>[name,re,email,password]);
+      const content = [header,...rows].map(row=>row.map(value=>{
+        const safe = /^[\s\x00]*[=+@-]/.test(value) ? "'"+value : value;
+        return '"'+safe.replaceAll('"','""')+'"';
+      }).join(";")).join("\r\n");
+      triggerDownload(new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}),"senhas-provisorias-rda.csv");
+      saved = true;
+    };
+    $("officerImportForm").onsubmit = async event => {
+      event.preventDefault();
+      button.disabled = true;
+      let complete = false;
+      try {
+        if (!pending.length) {
+          if (csv.files[0].size > 262144) throw new Error("O CSV deve ter até 256 KB.");
+          pending = readOfficerCsv(await csv.files[0].text());
+          confirmed = emails.checked;
+          csv.disabled = emails.disabled = true;
+        }
+        while (pending.length) {
+          const batch = pending.slice(0,15);
+          status.textContent = `Processando. ${imported.length} cadastrados e ${ignored.length} ignorados até agora.`;
+          const {issued} = await apiCall("importOfficers",{officers:batch,confirmEmails:confirmed});
+          const added = new Set(issued);
+          imported.push(...batch.filter(person=>added.has(person.id)));
+          ignored.push(...batch.filter(person=>!added.has(person.id)).map(person=>person.re));
+          pending.splice(0,batch.length);
+          if (imported.length) download.classList.remove("hidden");
+        }
+        complete = true;
+        status.textContent = `${imported.length} cadastro(s) criado(s). ${ignored.length} registro(s) ignorado(s) por RE ou e-mail já utilizado.`+
+          (ignored.length ? " REs ignorados: "+ignored.join(", ")+".":"");
+        await refreshAllData();
+      } catch (error) {
+        status.textContent = error.message+(pending.length ? " Clique em Importar para continuar deste ponto." : "");
+      } finally {
+        button.disabled = complete;
+      }
+    };
+  }
+
   // ===== VIEW 6: PLANILHAS DIÁRIAS =====
   function renderPlanilhas() {
     if ($("cfgMonthLabel")) $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
@@ -1589,11 +1699,9 @@
       try {
         const reply = await apiCall("requestPasswordReset",{re:$("resetRe").value},{skipAuth:true});
         showAuthAlert(reply.message,"info");
-        if (reply.available) {
-          $("resetRequest").classList.add("hidden");
-          $("resetConfirm").classList.remove("hidden");
-          $("resetCode").focus();
-        }
+        $("resetRequest").classList.add("hidden");
+        $("resetConfirm").classList.remove("hidden");
+        $("resetCode").focus();
       } catch (error) {
         showAuthAlert(error.message,"error");
       } finally {
@@ -2030,6 +2138,7 @@
     };
     $("officerCompany").onchange = $("officerTeam").onchange = () => loadCurrentView();
     $("btnOpenNewOfficer").onclick = () => openOfficerModal(null);
+    bindOfficerImport();
 
     $("officersBody").onclick = async (e) => {
       const editId = e.target.closest("[data-edit-officer]")?.dataset.editOfficer;

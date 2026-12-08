@@ -104,7 +104,7 @@
           <button type="submit" class="btn btn-primary" id="btnResetConfirm">Redefinir senha</button>
           <button type="button" class="text-btn" id="btnResetRestart">Solicitar outro código</button>
         </form>
-        <p class="pub-hint">Se o e-mail não estiver confirmado, solicite uma senha temporária pelos canais institucionais.</p>
+        <p class="pub-hint">O código vale por 10 minutos. Se não chegar, confira a pasta de spam.</p>
         <button type="button" class="text-btn" id="btnBackFromReset">Voltar para o login</button>
       </div>
     </div>
@@ -841,6 +841,7 @@
               <p class="page-sub">Acesso individual, vinculado à equipe.</p>
             </div>
             <div class="page-actions">
+              <button id="btnOpenOfficerImport" class="btn btn-secondary" type="button">Importar policiais</button>
               <button id="btnOpenNewOfficer" class="btn btn-primary" type="button">+ Cadastrar policial</button>
             </div>
           </div>
@@ -963,6 +964,31 @@
   </div>
 
   <!-- MODAL: CADASTRAR / EDITAR POLICIAL -->
+  <div id="officerImportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="officerImportTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="officerImportTitle">Importar policiais</h3>
+          <p>O RDA cria uma senha individual de 48 horas e exige a troca no primeiro acesso.</p>
+        </div>
+        <button class="modal-close" type="button" id="btnCloseOfficerImport" aria-label="Fechar">&times;</button>
+      </div>
+      <form id="officerImportForm">
+        <div class="field-group">
+          <label class="field-label" for="officerCsv">Arquivo CSV de policiais</label>
+          <input id="officerCsv" class="input" type="file" accept=".csv,text/csv" required />
+          <button class="text-btn" type="button" id="btnOfficerImportModel">Baixar modelo CSV</button>
+        </div>
+        <label class="pub-hint"><input id="officerImportConfirmEmails" type="checkbox"> Confirmei que os e-mails pertencem aos policiais da lista.</label>
+        <p id="officerImportStatus" class="pub-hint" role="status" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button class="btn btn-secondary hidden" id="btnOfficerImportPasswords" type="button">Baixar senhas provisórias</button>
+          <button class="btn btn-primary" id="btnImportOfficers" type="submit">Importar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="officerModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-head">
@@ -1084,7 +1110,7 @@
 
   <script src="config.js?v=d1-2"></script>
   <script src="schema.js?v=d1-2"></script>
-  <script src="app.js?v=d1-7"></script>
+  <script src="app.js?v=d1-8"></script>
   <script src="publico.js?v=d1-escala"></script>
 <script src="visual.js?v=2"></script>
 </body>

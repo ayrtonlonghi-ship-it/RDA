@@ -24,7 +24,7 @@ async function sendRecoveryMail(env, to, code) {
 
 async function queueRecoveryMail(db, request, env, re) {
   const officer = await db.prepare(`SELECT id,recovery_email FROM officers WHERE re=? AND active=1
-    AND email=recovery_email AND must_change_password=0`).bind(re).first();
+    AND email=recovery_email`).bind(re).first();
   if (!officer || !EMAIL.test(officer.recovery_email)) return;
   const now = Date.now();
   const code = Array.from(crypto.getRandomValues(new Uint8Array(5)),byte => byte.toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -46,7 +46,7 @@ async function queueRecoveryMail(db, request, env, re) {
 }
 
 async function requestPasswordRecovery(db,p,request,env,ctx) {
-  if (!recoveryConfigured(env)) return ok({available:false,message:'Solicite à administração uma senha temporária pelos canais institucionais.'});
+  if (!recoveryConfigured(env)) throw new ApiFault('A recuperação por e-mail está indisponível. Tente novamente mais tarde.',503);
   const re = normalizeRe(p.re);
   await limit(db,request,env,'recovery-request-ip',20,15);
   if (RE.test(re)) {
@@ -59,7 +59,7 @@ async function requestPasswordRecovery(db,p,request,env,ctx) {
 }
 
 async function confirmPasswordRecovery(db,p,request,env) {
-  if (!recoveryConfigured(env)) throw new ApiFault('A recuperação é atendida pela administração.',403);
+  if (!recoveryConfigured(env)) throw new ApiFault('A recuperação por e-mail está indisponível. Tente novamente mais tarde.',503);
   const re = normalizeRe(p.re);
   const code = trim(p.code,10).toUpperCase();
   await limit(db,request,env,'recovery-confirm-ip',30,15);

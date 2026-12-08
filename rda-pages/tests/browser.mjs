@@ -28,7 +28,7 @@ try {
     assert.equal(await page.locator('#authScreen').getByText('2ª COMPANHIA DE POLÍCIA DE TRÂNSITO',{exact:true}).count(),0);
     await page.locator('#btnBackFromRegister').click();
     await page.locator('#btnShowReset').click();
-    await page.getByText(/Senha temporária pelos canais institucionais/i).waitFor();
+    await page.getByRole('button',{name:'Enviar código'}).waitFor();
     await page.locator('#btnBackFromReset').click();
     await page.locator('#btnPublicAccess').click();
     await page.locator('#pubForm').waitFor();
@@ -87,6 +87,26 @@ try {
       await page.locator('#lcPageLabel').getByText('Página 1').waitFor();
       if (width === 390 && !await page.locator('[data-view="policiais"]').isVisible()) await page.locator('#mobileMenuBtn').click();
       await page.locator('[data-view="policiais"]').click();
+      await page.locator('#btnOpenOfficerImport').click();
+      await page.locator('#officerCsv').waitFor();
+      if (width === 1366) {
+        const suffix = Math.floor(Math.random()*900+100);
+        const re1 = `970${suffix}-0`, re2 = `971${suffix}-0`;
+        await page.locator('#officerCsv').setInputFiles({
+          name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
+            `nome;re;email;companhia;equipe\n"José Fictício";${re1};teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM\nMaria Fictícia;${re2};outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM\n`)
+        });
+        await page.locator('#btnImportOfficers').click();
+        await page.locator('#officerImportStatus').getByText(/2 cadastro\(s\) criado/).waitFor();
+        const waitingFile = page.waitForEvent('download');
+        await page.locator('#btnOfficerImportPasswords').click();
+        const passwordFile = await waitingFile;
+        const csv = await readFile(await passwordFile.path(),'utf8');
+        const passwords = [...csv.matchAll(/"([0-9a-f]{20})"\r?(?:\n|$)/g)].map(match=>match[1]);
+        assert.equal(passwords.length,2);
+        assert.notEqual(passwords[0],passwords[1]);
+      }
+      await page.locator('#btnCloseOfficerImport').click();
       await page.locator('#btnOpenNewOfficer').waitFor();
       await page.locator('#btnOpenNewOfficer').click();
       await page.locator('#ofRank').waitFor();

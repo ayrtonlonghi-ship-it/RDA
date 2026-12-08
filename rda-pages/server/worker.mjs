@@ -1,7 +1,7 @@
 const downloads = new Set(['exportDayXlsx','exportMonthlyXlsx','exportDayCsv','exportMonthCsv']);
 const adminOnly = new Set([...downloads,'listDailySheets','listOfficers','getMonthlyInfo','getLaunchSummary',
-  'saveOfficer','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
-const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail']);
+  'saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
+const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail']);
 const dayPattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ok = data => ({ok:true,...data});

@@ -90,4 +90,23 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   await officer('login',{re,password:newPassword},200);
   await officer('saveProfile',{name:'PESSOA FICTÍCIA',email:'novo@policiamilitar.sp.gov.br'},200);
   assert.equal((await officer('me',{},200)).body.user.recoveryEmailConfirmed,false);
+
+  const temporary = 'A1b2c3d4e5f6';
+  const batch = [1,2].map(i=>({id:randomUUID(),re:'90098'+i+'-0',name:'Policial fictício '+i,
+    email:'importacao'+i+'@policiamilitar.sp.gov.br',company:'2ª Cia',team:'ADM',password:temporary,role:'Administrador'}));
+  await officer('importOfficers',{officers:batch},403);
+  await admin('importOfficers',{officers:[batch[0],{...batch[1],re:batch[0].re}]},400);
+  assert.deepEqual((await admin('importOfficers',{officers:batch,confirmEmails:true},200)).body.issued,batch.map(row=>row.id));
+  assert.deepEqual((await admin('importOfficers',{officers:batch},200)).body.issued,batch.map(row=>row.id));
+  assert.deepEqual((await admin('importOfficers',{officers:[{...batch[0],id:randomUUID()}]},200)).body.issued,[]);
+  assert.deepEqual((await admin('importOfficers',{officers:[{...batch[0],id:randomUUID(),re:'900989-0'}],confirmEmails:true},200)).body.issued,[]);
+  const imported = client();
+  const importedUser = (await imported('login',{re:batch[0].re,password:temporary},200)).body.user;
+  assert.equal(importedUser.role,'Policial');
+  assert.equal(importedUser.name,'POLICIAL FICTÍCIO 1');
+  assert.equal(importedUser.mustChangePassword,true);
+  assert.equal(importedUser.recoveryEmailConfirmed,true);
+  await imported('listLaunches',{month:'2026-12'},403);
+  await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(Date.now()-1,batch[0].id).run();
+  await imported('login',{re:batch[0].re,password:temporary},401);
 });

@@ -134,6 +134,48 @@ async function registerOfficer(db,p,request,env) {
   return ok({registrationCode});
 }
 
+async function importOfficers(db,p,actor) {
+  if (!Array.isArray(p.officers) || !p.officers.length || p.officers.length > 15) {
+    throw new ApiFault('Importe de 1 a 15 cadastros por envio.');
+  }
+  const records = p.officers.map((entry,index) => {
+    try {
+      if (!UUID.test(entry?.id ?? '') || !validPassword(entry.password)) throw new ApiFault('Credencial provisória inválida.');
+      return {...validOfficer({...entry,role:USER}),id:entry.id,password:entry.password};
+    } catch (cause) {
+      if (cause instanceof ApiFault) throw new ApiFault(`Registro ${index+1}. ${cause.message}`);
+      throw cause;
+    }
+  });
+  if (new Set(records.map(person => person.re)).size !== records.length ||
+      new Set(records.map(person => person.id)).size !== records.length) {
+    throw new ApiFault('A lista contém REs ou cadastros repetidos.');
+  }
+  const now = new Date().toISOString();
+  const expires = Date.now()+TEMP_TIME;
+  const statements = await Promise.all(records.map(async person => {
+    const hash = await passwordHash(person.password);
+    return [
+      db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,
+        password_expires,created_at,updated_at,recovery_email)
+        VALUES(?,?,?,?,?,?,?,?,'Policial',?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
+        .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,
+          hash,expires,now,now,p.confirmEmails === true ? person.email : null),
+      db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.import',id
+        FROM officers WHERE id=? AND password_hash=?`).bind(actor,person.id,hash)
+    ];
+  }));
+  const result = await db.batch(statements.flat());
+  const missing = records.filter((_,index)=>!result[2*index].results.length);
+  const retries = await Promise.all(missing.map(async person => {
+    const row = await db.prepare('SELECT password_hash FROM officers WHERE id=? AND re=? AND active=1 AND must_change_password=1')
+      .bind(person.id,person.re).first();
+    return row && await matchesPassword(person.password,row.password_hash) ? person.id : null;
+  }));
+  const issued = [...records.filter((_,index)=>result[2*index].results.length).map(person=>person.id),...retries.filter(Boolean)];
+  return ok({issued});
+}
+
 async function officerAction(db,p,auth,headers) {
   const {user,row,token} = auth;
   const now = new Date().toISOString();
@@ -176,6 +218,7 @@ async function officerAction(db,p,auth,headers) {
       ORDER BY name,re`).bind(company,company,team,team).all();
     return ok({officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
   }
+  if (action === 'importOfficers') return importOfficers(db,p,user.id);
   if (action === 'saveOfficer') {
     const person = validOfficer(p);
     if (!id) {
