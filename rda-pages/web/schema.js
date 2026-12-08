@@ -6,10 +6,10 @@ window.RDA_SCHEMA = (() => {
     "ADM", "Sv Dia",
     "1º Pelotão", "1º Intermediário", "2º Pelotão", "2º Intermediário",
     "3º Pelotão", "4º Pelotão",
-    "5x2 Matutino", "5x2 Vespertino",
-    "DEJEM Matutina", "DEJEM Vespertina", "DEJEM Noturna",
-    "DELEGADA MATUTINA", "DELEGADA VESPERTINA", "DELEGADA NOTURNA"
+    "5x2 Matutino", "5x2 Vespertino"
   ];
+  const POSTOS_PM = ["Cel PM", "Ten Cel PM", "Maj PM", "Cap PM", "1º Ten PM", "2º Ten PM",
+    "Subten PM", "1º Sgt PM", "2º Sgt PM", "3º Sgt PM", "Cb PM", "Sd PM"];
 
   // Companhias do batalhão
   const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
@@ -227,7 +227,7 @@ window.RDA_SCHEMA = (() => {
   Object.values(ATIVIDADES).forEach(a => { a.supportsBo = true; });
 
   return {
-    EQUIPES, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
+    EQUIPES, POSTOS_PM, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
     ACTIVITY_ORDER: Object.keys(ATIVIDADES)
   };

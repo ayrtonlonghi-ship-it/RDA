@@ -91,7 +91,10 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal(registered.user.mustChangePassword,false);
   assert.equal(registered.user.companhia,'4ª Cia');
   const details = {re:volunteer.re,password:volunteer.password,name:'POLICIAL FICTÍCIO',company:'2ª Cia',team:'ADM',
-    email:'policial@policiamilitar.sp.gov.br',role:'Policial',rank:'Graduação teste',warName:'TESTE'};
+    email:'policial@policiamilitar.sp.gov.br',role:'Policial',rank:'Cb PM',warName:'TESTE',phone:'(11) 90000-0001'};
+  await a('saveOfficer',{...details,rank:'Inválida'},400);
+  await a('saveOfficer',{...details,phone:'1234'},400);
+  await a('saveOfficer',{...details,team:'DEJEM Matutina'},400);
   const {id} = await a('saveOfficer',details);
   await a('saveOfficer',details,409);
   assert.equal((await a('listOfficers',{company:'2ª Cia',team:'ADM',search:'ficticio'})).officers.length,2);
@@ -104,11 +107,23 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await b('saveProfile',{...details,role:'Administrador'})).user.role,'Policial');
   await b('exportMonthlyXlsx',{month},403);
   await b('listAudit',{},403);
+  await b('listLaunchReviews',{month},403);
   assert.equal((await b('listLaunches',{month})).total,0);
 
   const requestKey = randomUUID();
   const {launch} = await b('submitLaunch',{registro:base,requestKey});
+  await b('submitLaunch',{registro:{...base,team:'DELEGADA MATUTINA'},requestKey:randomUUID()},400);
   assert.equal((await b('submitLaunch',{registro:base,requestKey})).launch.id,launch.id);
+  await b('flagLaunchReview',{id:launch.id,version:1,note:'Conferir indicador.'},403);
+  await a('flagLaunchReview',{id:launch.id,version:1,note:'Conferir indicador.'});
+  const review = (await a('listLaunchReviews',{month})).reviews.find(row=>row.id===launch.id);
+  assert.equal(review.note,'Conferir indicador.');
+  assert.equal(review.phone,'5511900000001');
+  assert.equal((await a('getLaunchForReview',{id:launch.id})).launch.id,launch.id);
+  await a('resolveLaunchReview',{id:launch.id,version:2},409);
+  await a('resolveLaunchReview',{id:launch.id,version:1});
+  assert.ok((await a('listLaunchReviews',{month,resolved:true})).reviews.some(row=>row.id===launch.id));
+  assert.ok(!(await a('listLaunchReviews',{month})).reviews.some(row=>row.id===launch.id));
   await a('submitLaunch',{registro:{...base,operation:'MECS',date,location:'Local fictício',area:'Área fictícia',
     startTime:'08:00',endTime:'12:00',values:{r51:5,op_quantidade:1}},requestKey:randomUUID()});
   await b('submitLaunch',{registro:{...base,date:'2026-02-30'},requestKey:randomUUID()},400);
@@ -177,7 +192,8 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   }
 
   const audit = (await a('listAudit')).entries.map(event => event.action);
-  for (const action of ['auth.login','launch.create','launch.update','launch.delete','launch.restore','export.exportDayXlsx']) {
+  for (const action of ['auth.login','launch.create','launch.update','launch.delete','launch.restore','export.exportDayXlsx',
+    'launch.review.flag','launch.review.resolve']) {
     assert.ok(audit.includes(action),action);
   }
   await second('login',{re:volunteer.re,password:finalVolunteerPassword});
@@ -193,6 +209,15 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('me',{},401);
   await db.prepare('UPDATE officers SET active=1,password_expires=0 WHERE id=?').bind(id).run();
   await a('login',{re:admin.re,password:finalAdminPassword});
+  const partial = {...base,date:'2026-03-05',startTime:'09:00',bo:[{bopc:'TESTE'}]};
+  const {launch:incomplete} = await a('submitLaunch',{registro:partial,requestKey:randomUUID()});
+  const rows = (await a('listLaunchReviews',{month:'2026-03',company:'2ª Cia'})).reviews;
+  const warned = rows.find(row=>row.id===incomplete.id);
+  assert.equal(warned.timeIssue,'partial');
+  assert.equal(warned.boIssue,1);
+  assert.equal((await a('listLaunchReviews',{month:'2026-03',company:'3ª Cia'})).reviews.length,0);
+  await a('submitLaunch',{registro:{...partial,id:incomplete.id,endTime:'16:00',bo:[{bopc:'TESTE',nature:'L12'}]},expectedVersion:1});
+  assert.equal((await a('listLaunchReviews',{month:'2026-03'})).reviews.length,0);
 
   await db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<3200)
     INSERT INTO launches(id,day,re,data) SELECT 'bulk-'||i,'2026-01-03','900999-0',

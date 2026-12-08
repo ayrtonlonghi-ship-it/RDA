@@ -42,6 +42,8 @@
     dailyCompany: "",
     launches: [],
     officers: [],
+    auditSection: "reviews",
+    reviews: [],
     dailySheets: [],
     editingLaunch: null,
     formValues: {},
@@ -110,6 +112,12 @@
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#039;");
+  }
+
+  function whatsappContact(phone,label) {
+    return /^55[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(phone || "")
+      ? `<a class="link-action" href="https://wa.me/${phone}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
+      : "";
   }
 
   function norm(s) {
@@ -202,6 +210,8 @@
     state.monthly = [];
     state.general = [];
     state.officers = [];
+    state.reviews = [];
+    state.auditSection = "reviews";
     state.dailySheets = [];
     state.monthlyInfo = null;
     state.editingLaunch = null;
@@ -209,7 +219,7 @@
     state.selectedLaunchIds.clear();
     drafts.clear();
     viewSeq++;
-    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","auditBody","detailBody"]) {
+    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","auditBody","reviewBody","detailBody"]) {
       $(id).replaceChildren();
     }
     for (const modal of document.querySelectorAll(".modal-backdrop")) modal.classList.add("hidden");
@@ -376,16 +386,34 @@
         state.monthlyInfo = monthly.info;
         renderPlanilhas();
       } else if (view === "auditoria") {
-        if (reset) state.auditCursor = null;
-        const result = await apiCall("listAudit", {before:state.auditCursor});
-        if (!current()) return;
-        $("auditBody").innerHTML = result.entries.map(row =>
-          `<tr><td>${esc(formatDateTimeBr(row.occurred_at))}</td><td>${esc(row.actor || "—")}</td><td>${esc(row.action)}</td><td>${esc(row.subject_id || "—")}</td></tr>`).join("");
-        $("auditNext").disabled = !result.next;
-        $("auditNext").onclick = () => {
-          state.auditCursor = result.next;
-          loadCurrentView(false);
-        };
+        const reviews = state.auditSection === "reviews";
+        renderAuditTabs(reviews);
+        if (reviews) {
+          if (reset) state.reviewCursor = null;
+          const resolved = $("reviewResolved").checked;
+          const result = await apiCall("listLaunchReviews",{
+            month:state.month, company:$("reviewFilterCompany").value, cursor:state.reviewCursor, resolved
+          });
+          if (!current()) return;
+          state.reviews = result.reviews;
+          renderLaunchReviews(resolved);
+          $("reviewNext").disabled = !result.next;
+          $("reviewNext").onclick = () => {
+            state.reviewCursor = result.next;
+            loadCurrentView(false);
+          };
+        } else {
+          if (reset) state.auditCursor = null;
+          const result = await apiCall("listAudit", {before:state.auditCursor});
+          if (!current()) return;
+          $("auditBody").innerHTML = result.entries.map(row =>
+            `<tr><td>${esc(formatDateTimeBr(row.occurred_at))}</td><td>${esc(row.actor || "—")}</td><td>${esc(row.action)}</td><td>${esc(row.subject_id || "—")}</td></tr>`).join("");
+          $("auditNext").disabled = !result.next;
+          $("auditNext").onclick = () => {
+            state.auditCursor = result.next;
+            loadCurrentView(false);
+          };
+        }
       }
     } catch (err) {
       if (current()) toast(err.message);
@@ -444,7 +472,7 @@
 
   function populateCompanySelects() {
     const comps = listaCompanhias();
-    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany"];
+    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany", "reviewFilterCompany"];
     compSelects.forEach(id => {
       const sel = $(id);
       if (!sel) return;
@@ -642,7 +670,7 @@
 
     tbody.innerHTML = list.map(item => {
       const k = computeLaunchKpis(item);
-      const metaSub = `${item.company || "2ª Cia"} · ${item.operation} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
+      const metaSub = `${item.company || "2ª Cia"} · ${launchActivity(item)} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
       const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
       const deletable = canDeleteLaunch(item);
       const checked = state.selectedLaunchIds.has(item.id) ? "checked" : "";
@@ -656,7 +684,7 @@
             <div class="cell-main">${esc(formatDateBr(item.date))}</div>
             <div class="cell-sub">${esc(metaSub)}</div>
           </td>
-          <td>${esc(item.team)}</td>
+          <td>${esc(launchTeamLabel(item) || "—")}</td>
           <td>
             <div class="cell-main">${esc(item.responsavelNome)}</div>
             <div class="cell-sub">${esc(respSub)}</div>
@@ -771,6 +799,7 @@
     $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
     $("btnCancelEdit").classList.add("hidden");
     $("fOperation").disabled = false;
+    $("fTeam").disabled = false;
 
     $("fDate").value = todayIso();
     const compUser = state.user && state.user.companhia ? state.user.companhia : "2ª Cia";
@@ -805,7 +834,7 @@
 
     $("nlEyebrow").textContent = "RETIFICAÇÃO DE ENVIO";
     $("nlTitle").textContent = `Editar lançamento · ${formatDateBr(launch.date)}`;
-    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} (${launch.team} · ${launch.operation}).`;
+    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} · ${launchActivity(launch)}.`;
     $("btnCancelEdit").classList.remove("hidden");
 
     $("fDate").value = launch.date || todayIso();
@@ -814,6 +843,9 @@
       $("fCompany").disabled = !isAdmin();
     }
     populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
+    const legacy = isDejemDelegadaTeam(launch.team);
+    if (legacy) $("fTeam").add(new Option("Operação sem equipe",launch.team));
+    $("fTeam").disabled = legacy;
     $("fTeam").value = launch.team || "ADM";
     $("fOperation").value = launch.operation || "RDA";
     $("fOperation").disabled = true;
@@ -862,7 +894,7 @@
       if (!raw) return;
       const d = JSON.parse(raw);
       if (d.date) $("fDate").value = d.date;
-      if (d.team) $("fTeam").value = d.team;
+      if (equipesDe($("fCompany").value).includes(d.team)) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
       if (d.endTime) $("fEndTime").value = d.endTime;
@@ -882,6 +914,14 @@
 
   function isDejemDelegadaTeam(team) {
     return /^DEJEM\b/i.test(String(team || "")) || /^DELEGADA\b/i.test(String(team || ""));
+  }
+
+  function launchActivity(launch) {
+    return launch.operation === "RDA" && isDejemDelegadaTeam(launch.team) ? launch.team.split(" ")[0].toUpperCase() : launch.operation;
+  }
+
+  function launchTeamLabel(launch) {
+    return isDejemDelegadaTeam(launch.team) ? launch.pelotao || "" : launch.team;
   }
 
   // Roteamento DEJEM/DELEGADA: em lançamentos RDA dessas equipes, somente os indicadores
@@ -905,7 +945,7 @@
     const isDelegadaTeam = /^DELEGADA\b/i.test(team);
 
     // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
-    if (isDejemTeam || isDelegadaTeam) {
+    if (!$("fTeam").disabled && (isDejemTeam || isDelegadaTeam)) {
       if (/noturn/i.test(team)) $("fShift").value = "Noturno";
       else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
       else if (/matut/i.test(team)) $("fShift").value = "Matutino";
@@ -915,7 +955,7 @@
     $("routingHint").classList.toggle("hidden", !showRouting);
 
     // No roteamento DEJEM/DELEGADA remove do rascunho valores fora da lista oficial
-    if (showRouting) {
+    if (showRouting && !state.editingLaunch) {
       const allowed = SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED;
       Object.keys(state.formValues).forEach(id => {
         if (!allowed.has(id)) delete state.formValues[id];
@@ -1070,7 +1110,7 @@
     cfg.sections.forEach(s => s.fields.forEach(f => {
       if (!f.lockedInRda && !f.autoTotal && (!routingAllowed || routingAllowed.has(f.id))) allowed.add(f.id);
     }));
-    const clean = {};
+    const clean = Object.fromEntries(Object.entries(state.editingLaunch?.values || {}).filter(([id])=>!allowed.has(id)));
     allowed.forEach(id => {
       const raw = state.formValues[id];
       if (raw !== undefined && raw !== "") {
@@ -1112,14 +1152,14 @@
   }
 
   function buildWhatsappText(item) {
-    const op = item.operation;
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
+    const op = launchActivity(item);
+    const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
     const lines = [
       item.version > 1 ? "RDA DIÁRIO — RETIFICADO" : "RDA DIÁRIO",
       `Data: ${formatDateBr(item.date)}`,
       `Companhia: ${item.company || "2ª Cia"}`,
-      `Equipe: ${item.team}`,
+      ...(launchTeamLabel(item) ? [`Equipe: ${launchTeamLabel(item)}`] : []),
       `Turno: ${item.shift}`,
       `Atividade: ${op}`,
       `Responsável: ${item.responsavelNome} (${item.responsavelRe})`
@@ -1180,15 +1220,81 @@
     renderLaunchTableRows($("lcTableBody"), state.launches, "Nenhum lançamento encontrado com esses filtros.", {selectable:true});
   }
 
-  function openDetailModal(launchId) {
-    const item = [...state.launches, ...(state.recent || [])].find(x => x.id === launchId);
+  function renderAuditTabs(reviews) {
+    $("auditReviews").classList.toggle("hidden",!reviews);
+    $("auditHistory").classList.toggle("hidden",reviews);
+    for (const [id,active] of [["auditShowReviews",reviews],["auditShowHistory",!reviews]]) {
+      const button = $(id);
+      button.setAttribute("aria-pressed",String(active));
+      button.classList.toggle("btn-primary",active);
+      button.classList.toggle("btn-secondary",!active);
+    }
+  }
+
+  function renderLaunchReviews(resolved) {
+    const warnings = {
+      partial:"Informe os horários inicial e final.",
+      equal:"Os horários inicial e final são iguais."
+    };
+    $("reviewBody").innerHTML = state.reviews.map(review => {
+      const reasons = [
+        warnings[review.timeIssue],
+        review.boIssue ? "Há BO/BOPM sem natureza informada." : "",
+        review.manual || resolved ? review.note : ""
+      ].filter(Boolean);
+      return `<tr>
+        <td><strong>${esc(formatDateBr(review.day))}</strong><div class="cell-sub">${esc(review.company)} · ${esc(review.operation)}</div></td>
+        <td><strong>${esc(review.name || "—")}</strong><div class="cell-sub">${esc(review.re)}${review.declared ? " · RE declarado" : ""}</div></td>
+        <td>${reasons.length ? '<ul class="review-motives">'+reasons.map(reason=>`<li>${esc(reason)}</li>`).join("")+'</ul>' : "Revisado"}</td>
+        <td><div class="audit-actions">
+          <button type="button" class="link-action" data-review-open="${esc(review.id)}">Ver lançamento</button>
+          ${whatsappContact(review.phone,"Abrir WhatsApp") || '<span class="cell-sub">Sem telefone</span>'}
+          ${resolved ? "" : `<button type="button" class="link-action" data-review-resolve="${esc(review.id)}">Marcar como resolvida</button>`}
+        </div></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="4"><div class="empty-state">Nenhuma pendência ${resolved ? "resolvida" : "em aberto"} neste mês.</div></td></tr>`;
+  }
+
+  function bindAuditEvents() {
+    $("auditShowReviews").onclick = () => {
+      state.auditSection = "reviews";
+      loadCurrentView();
+    };
+    $("auditShowHistory").onclick = () => {
+      state.auditSection = "history";
+      loadCurrentView();
+    };
+    $("reviewFilterCompany").onchange = $("reviewResolved").onchange =
+      $("reviewFirst").onclick = $("auditFirst").onclick = () => loadCurrentView();
+    $("reviewBody").onclick = async event => {
+      const button = event.target.closest("button[data-review-open],button[data-review-resolve]");
+      if (!button) return;
+      const review = state.reviews.find(row=>row.id === (button.dataset.reviewOpen || button.dataset.reviewResolve));
+      if (!review) return;
+      button.disabled = true;
+      try {
+        if (button.dataset.reviewOpen) {
+          const {launch} = await apiCall("getLaunchForReview",{id:review.id});
+          openDetailModal(review.id,launch);
+        } else {
+          await apiCall("resolveLaunchReview",{id:review.id,version:review.version});
+          await loadCurrentView();
+          toast("Pendência marcada como resolvida.");
+        }
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    };
+  }
+
+  function openDetailModal(launchId,lookup) {
+    const item = lookup || [...state.launches, ...(state.recent || [])].find(x => x.id === launchId);
     if (!item) return;
 
     const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
 
-    $("detailTitle").textContent = `${item.operation} · ${formatDateBr(item.date)}`;
-    $("detailSub").textContent = `${item.team} · ${item.shift} · Enviado por ${item.responsavelNome} (${item.responsavelRe})`;
+    $("detailTitle").textContent = `${launchActivity(item)} · ${formatDateBr(item.date)}`;
+    $("detailSub").textContent = [launchTeamLabel(item),item.shift,`Enviado por ${item.responsavelNome} (${item.responsavelRe})`].filter(Boolean).join(" · ");
 
     let body = `
       <div class="form-grid-2" style="margin-bottom:14px;">
@@ -1247,6 +1353,9 @@
     if (canEdit) {
       actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
     }
+    if (!item.deleted && isAdmin()) {
+      actions.push('<button class="btn btn-secondary" type="button" id="mdlFlagReview">Sinalizar pendência</button>');
+    }
     if (item.deleted && isAdmin()) {
       actions.push('<button class="btn btn-primary" type="button" id="mdlRestore">Restaurar</button>');
     }
@@ -1264,6 +1373,19 @@
     $("mdlShareWa").onclick = () => {
       window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank", "noopener,noreferrer");
     };
+    if ($("mdlFlagReview")) {
+      $("mdlFlagReview").onclick = async () => {
+        const note = prompt("Qual preenchimento precisa ser conferido?")?.trim();
+        if (!note) return;
+        if (note.length > 600) return toast("Use até 600 caracteres para descrever a pendência.");
+        try {
+          await apiCall("flagLaunchReview",{id:item.id,version:Number(item.version) || 1,note});
+          $("detailModal").classList.add("hidden");
+          toast("Pendência sinalizada na Auditoria.");
+          if (state.view === "auditoria") await loadCurrentView();
+        } catch (error) { toast(error.message); }
+      };
+    }
     if ($("mdlEdit")) {
       $("mdlEdit").onclick = () => {
         $("detailModal").classList.add("hidden");
@@ -1306,8 +1428,9 @@
     $("officersBody").innerHTML = filtered.map(o => `
       <tr>
         <td>
-          <div class="cell-main">${esc(o.name)}</div>
+          <div class="cell-main">${whatsappContact(o.phone,o.name) || esc(o.name)}</div>
           <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
+          ${o.rank ? `<div class="cell-sub">${esc(o.rank)}</div>` : ""}
         </td>
         <td>${esc(o.re)}</td>
         <td>
@@ -1339,7 +1462,11 @@
     $("ofId").value = officer ? officer.id : "";
     $("ofName").value = officer ? officer.name : "";
     $("ofWarName").value = officer?.warName || "";
+    const ranks = ["",...SCHEMA.POSTOS_PM];
+    if (officer?.rank && !ranks.includes(officer.rank)) ranks.push(officer.rank);
+    $("ofRank").replaceChildren(...ranks.map(rank => new Option(rank || "Selecione",rank)));
     $("ofRank").value = officer?.rank || "";
+    $("ofPhone").value = officer?.phone || "";
     $("ofRe").disabled = $("ofCompany").disabled = $("ofTeam").disabled = $("ofRole").disabled = !isAdmin();
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
@@ -1366,6 +1493,7 @@
   }
 
   const importOfficerColumns = ["nome","re","email","companhia","equipe"];
+  const optionalOfficerColumns = ["posto","telefone"];
 
   function readOfficerCsv(source) {
     const lines = source.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/).filter(line => line.trim());
@@ -1381,8 +1509,9 @@
       });
     }
     const headers = cells(header).map(label => label.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase());
-    if (headers.length !== importOfficerColumns.length || importOfficerColumns.some(column=>!headers.includes(column))) {
-      throw new Error("Use as cinco colunas do modelo CSV disponível nesta tela.");
+    if (new Set(headers).size !== headers.length || importOfficerColumns.some(column=>!headers.includes(column)) ||
+        headers.some(column => ![...importOfficerColumns,...optionalOfficerColumns].includes(column))) {
+      throw new Error("Use as colunas do modelo CSV disponível nesta tela.");
     }
     if (!lines.length || lines.length > 1000) throw new Error("O arquivo deve conter de 1 a 1.000 policiais.");
     const unique = new Set();
@@ -1400,7 +1529,7 @@
       unique.add(re);
       const password = Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>byte.toString(16).padStart(2,"0")).join("");
       return {id:crypto.randomUUID(),name:row.nome.toUpperCase(),re,email:row.email.toLowerCase(),
-        company:row.companhia,team:row.equipe,password};
+        company:row.companhia,team:row.equipe,rank:row.posto,phone:row.telefone,password};
     });
   }
 
@@ -1430,7 +1559,7 @@
       $("officerImportModal").classList.add("hidden");
     };
     $("btnOfficerImportModel").onclick = () => triggerDownload(new Blob([
-      "\uFEFF"+importOfficerColumns.join(";")+"\r\n"
+      "\uFEFF"+[...importOfficerColumns,...optionalOfficerColumns].join(";")+"\r\n"
     ],{type:"text/csv;charset=utf-8"}),"modelo-policiais-rda.csv");
     download.onclick = () => {
       const header = ["nome","re","email","senha provisória"];
@@ -1749,7 +1878,7 @@
       try {
         const re = $("regRe").value.trim();
         const {registrationCode} = await apiCall("register", {
-          name: $("regName").value, re, email, password, confirmPassword
+          name: $("regName").value, re, email, phone:$("regPhone").value, password, confirmPassword
         }, {skipAuth:true});
         $("registerForm").reset();
         switchAuthMode("loginForm");
@@ -1805,7 +1934,7 @@
     $("btnSwitchUser").onclick = () => signOut("Entre com o usuário desejado.");
     $("userProfileBtn").onclick = () => openOfficerModal(state.user);
     $("btnOwnPassword").onclick = () => openChangePasswordModal(false);
-    $("auditFirst").onclick = () => loadCurrentView();
+    bindAuditEvents();
 
     $("globalMonthPicker").onchange = async (e) => {
       if (!e.target.value) return;
@@ -1950,6 +2079,7 @@
         // Equipes por companhia: mantém a equipe escolhida se ela existir na nova companhia
         const equipeAnterior = $("fTeam").value;
         populateTeamOptions($("fTeam"), $("fCompany").value);
+        if ($("fTeam").disabled && isDejemDelegadaTeam(equipeAnterior)) $("fTeam").add(new Option("Operação sem equipe",equipeAnterior));
         const opcoes = Array.from($("fTeam").options).map(o => o.value);
         $("fTeam").value = opcoes.includes(equipeAnterior) ? equipeAnterior : "";
         // Batalhão de área padrão acompanha a companhia ("1º BPTran / 3ª Cia")
@@ -2195,6 +2325,7 @@
         name: $("ofName").value.trim().toUpperCase(),
         warName: $("ofWarName").value,
         rank: $("ofRank").value,
+        phone: $("ofPhone").value,
         re: $("ofRe").value.trim(),
         email: ofEmail,
         team: $("ofTeam").value,

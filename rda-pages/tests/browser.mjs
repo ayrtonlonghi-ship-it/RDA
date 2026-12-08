@@ -71,7 +71,11 @@ try {
       await detailsLink.click();
       await page.locator('#detailModal').waitFor();
       assert.equal(await page.locator('#mdlDownloadDay').count(),0);
-      await page.locator('#detailModal [data-close-modal]').click();
+      if (width === 1366) {
+        page.once('dialog',dialog=>dialog.accept('PENDÊNCIA FICTÍCIA'));
+        await page.locator('#mdlFlagReview').click();
+        await page.locator('#detailModal').waitFor({state:'hidden'});
+      } else await page.locator('#detailModal [data-close-modal]').click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
       if (overflow > 1) {
         console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => [e,e.getBoundingClientRect()])
@@ -94,7 +98,7 @@ try {
         const re1 = `970${suffix}-0`, re2 = `971${suffix}-0`;
         await page.locator('#officerCsv').setInputFiles({
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
-            `nome;re;email;companhia;equipe\n"José Fictício";${re1};teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM\nMaria Fictícia;${re2};outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM\n`)
+            `nome;re;email;companhia;equipe;posto;telefone\n"José Fictício";${re1};teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Sd PM;(11) 90000-0100\nMaria Fictícia;${re2};outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Cb PM;\n`)
         });
         await page.locator('#btnImportOfficers').click();
         await page.locator('#officerImportStatus').getByText(/2 cadastro\(s\) criado/).waitFor();
@@ -107,12 +111,28 @@ try {
         assert.notEqual(passwords[0],passwords[1]);
       }
       await page.locator('#btnCloseOfficerImport').click();
+      if (width === 1366) {
+        await page.locator('#officersBody a[href="https://wa.me/5511900000100"]').first().waitFor();
+      }
       await page.locator('#btnOpenNewOfficer').waitFor();
       await page.locator('#btnOpenNewOfficer').click();
       await page.locator('#ofRank').waitFor();
+      assert.equal(await page.locator('#ofRank option').count(),13);
+      await page.locator('#ofPhone').waitFor();
+      assert.equal(await page.locator('#ofTeam option').filter({hasText:/DEJEM|DELEGADA/i}).count(),0);
       await page.locator('#officerModal [data-close-modal]').click();
       if (width === 390 && !await page.locator('[data-view="auditoria"]').isVisible()) await page.locator('#mobileMenuBtn').click();
       await page.locator('[data-view="auditoria"]').click();
+      await page.locator('#reviewBody tr').first().waitFor();
+      if (width === 1366) {
+        const flagged = page.locator('#reviewBody tr').filter({hasText:'PENDÊNCIA FICTÍCIA'});
+        await flagged.waitFor();
+        await flagged.getByRole('button',{name:'Ver lançamento'}).click();
+        await page.locator('#detailModal [data-close-modal]').click();
+        await flagged.getByRole('button',{name:'Marcar como resolvida'}).click();
+        await flagged.waitFor({state:'hidden'});
+      }
+      await page.locator('#auditShowHistory').click();
       await page.locator('#auditBody tr').first().waitFor();
       await page.screenshot({path:'test-results/painel-'+width+'.png'});
       if (width === 1366) {

@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-7" />
+  <link rel="stylesheet" href="styles.css?v=d1-9" />
 </head>
 <body>
 
@@ -65,6 +65,10 @@
         <div class="field-group">
           <label class="field-label" for="regEmail">E-mail institucional</label>
           <input id="regEmail" class="input" type="email" autocomplete="email" placeholder="nome@policiamilitar.sp.gov.br" maxlength="160" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="regPhone">Telefone com DDD (opcional)</label>
+          <input id="regPhone" class="input" type="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="24" />
         </div>
         <div class="field-group">
           <label class="field-label" for="regPass">Senha (mínimo 8 caracteres)</label>
@@ -882,15 +886,38 @@
         <section id="view-auditoria" class="view-panel hidden">
           <div class="panel">
             <h2>Auditoria</h2>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th>Data e hora</th><th>RE</th><th>Ação</th><th>Registro ou período</th></tr></thead>
-                <tbody id="auditBody"></tbody>
-              </table>
+            <div class="page-actions audit-tabs" aria-label="Área da auditoria">
+              <button id="auditShowReviews" type="button" class="btn btn-primary" aria-pressed="true">Pendências de preenchimento</button>
+              <button id="auditShowHistory" type="button" class="btn btn-secondary" aria-pressed="false">Histórico do sistema</button>
             </div>
-            <div class="rda-pagination">
-              <button id="auditFirst" type="button" class="btn btn-secondary">Mais recentes</button>
-              <button id="auditNext" type="button" class="btn btn-secondary">Mais antigos</button>
+            <div id="auditReviews">
+              <div class="audit-filters">
+                <label for="reviewFilterCompany" class="field-label">Companhia</label>
+                <select id="reviewFilterCompany" class="select"></select>
+                <label><input id="reviewResolved" type="checkbox"> Mostrar resolvidas</label>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Lançamento</th><th>Responsável</th><th>Preenchimento</th><th>Ações</th></tr></thead>
+                  <tbody id="reviewBody"></tbody>
+                </table>
+              </div>
+              <div class="rda-pagination">
+                <button id="reviewFirst" type="button" class="btn btn-secondary">Mais recentes</button>
+                <button id="reviewNext" type="button" class="btn btn-secondary">Mais antigos</button>
+              </div>
+            </div>
+            <div id="auditHistory" class="hidden">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Data e hora</th><th>RE</th><th>Ação</th><th>Registro ou período</th></tr></thead>
+                  <tbody id="auditBody"></tbody>
+                </table>
+              </div>
+              <div class="rda-pagination">
+                <button id="auditFirst" type="button" class="btn btn-secondary">Mais recentes</button>
+                <button id="auditNext" type="button" class="btn btn-secondary">Mais antigos</button>
+              </div>
             </div>
           </div>
         </section>
@@ -1006,11 +1033,15 @@
         </div>
         <div class="form-grid-2">
           <div><label class="field-label" for="ofWarName">Nome de guerra</label><input class="input" id="ofWarName" maxlength="80" /></div>
-          <div><label class="field-label" for="ofRank">Posto ou graduação</label><input class="input" id="ofRank" maxlength="80" /></div>
+          <div><label class="field-label" for="ofRank">Posto ou graduação</label><select class="select" id="ofRank"></select></div>
         </div>
         <div class="field-group" style="margin-bottom:12px;">
           <label class="field-label" for="ofRe">Identificação funcional</label>
           <input id="ofRe" class="input" type="text" placeholder="Ex.: 123456-7" required />
+        </div>
+        <div class="field-group" style="margin-bottom:12px;">
+          <label class="field-label" for="ofPhone">Telefone com DDD (opcional)</label>
+          <input id="ofPhone" class="input" type="tel" autocomplete="tel" placeholder="(11) 90000-0000" maxlength="24" />
         </div>
         <div class="field-group" style="margin-bottom:12px;">
           <label class="field-label" for="ofEmail">E-mail para recuperação <span class="req-star">*</span></label>
@@ -1109,8 +1140,8 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="config.js?v=d1-2"></script>
-  <script src="schema.js?v=d1-2"></script>
-  <script src="app.js?v=d1-8"></script>
+  <script src="schema.js?v=d1-9"></script>
+  <script src="app.js?v=d1-9"></script>
   <script src="publico.js?v=d1-escala"></script>
 <script src="visual.js?v=2"></script>
 </body>

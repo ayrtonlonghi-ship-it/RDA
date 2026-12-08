@@ -144,6 +144,11 @@ textarea {
 #registerForm .field-group, #resetForm .field-group { margin-bottom: 12px; }
 #btnRegister { width: 100%; margin: 4px 0 14px; }
 #resetForm form > .btn { width: 100%; margin: 4px 0 10px; }
+.audit-tabs { margin: 12px 0; }
+.audit-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.audit-filters select { width: auto; }
+.audit-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.review-motives { margin: 0; padding-left: 18px; }
 .institutional-header img.emblem-right {
   width: min(100%, 150px);
   height: auto;

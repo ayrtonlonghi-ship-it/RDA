@@ -9,12 +9,12 @@ const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
 const authCookie = '__Host-rda-session';
 const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
 const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,registration_hash IS NOT NULL AS pending_registration';
+const officerFields = 'id,re,name,war_name,rank,company,team,email,phone,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,registration_hash IS NOT NULL AS pending_registration';
 
 function officerView(row) {
   return {
     id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
-    team:row.team, email:row.email, role:row.role, active:Boolean(row.active),
+    team:row.team, email:row.email, phone:row.phone, role:row.role, active:Boolean(row.active),
     mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration),
     recoveryEmailConfirmed:Boolean(row.recovery_email), createdAt:row.created_at,
     updatedAt:row.updated_at, lastAccess:row.last_access
@@ -92,13 +92,30 @@ async function authenticate(db,request) {
   throw new ApiFault('Sessão expirada. Entre novamente.',401,'unauthorized');
 }
 
-function validOfficer(p,self=false) {
+function officerPhone(value) {
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || value.length > 36) throw new ApiFault('Informe um telefone brasileiro com DDD.');
+  const text = trim(value,36);
+  if (!text) return '';
+  if (!/^\+?[\d() .-]+$/.test(text)) throw new ApiFault('Informe um telefone brasileiro com DDD.');
+  const digits = text.replace(/\D/g,'');
+  const local = digits.length > 11 && digits.startsWith('55') ? digits.slice(2) : digits;
+  if (!/^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(local)) {
+    throw new ApiFault('Informe um telefone brasileiro com DDD.');
+  }
+  return '55'+local;
+}
+
+function validOfficer(p,self=false,previousRank='') {
   const person = {
     name:trim(p.name,160).replace(/\s+/g,' ').toLocaleUpperCase('pt-BR'), email:trim(p.email,160).toLowerCase(),
-    warName:trim(p.warName,80), rank:trim(p.rank,80)
+    warName:trim(p.warName,80), rank:trim(p.rank,80), phone:officerPhone(p.phone)
   };
   if (person.name.length < 5 || !EMAIL.test(person.email)) {
     throw new ApiFault('Informe o nome completo e o e-mail institucional.');
+  }
+  if (person.rank && person.rank !== previousRank && !schema.POSTOS_PM.includes(person.rank)) {
+    throw new ApiFault('Selecione um posto ou uma graduação da lista.');
   }
   if (self) return person;
   Object.assign(person,{re:normalizeRe(p.re),company:trim(p.company),team:trim(p.team),role:p.role});
@@ -118,7 +135,7 @@ async function registerOfficer(db,p,request,env) {
   const re = normalizeRe(p.re);
   if (!RE.test(re)) throw new ApiFault('Informe o RE com dígito.');
   await limit(db,request,env,'register-re',5,15,re);
-  const {name,email} = validOfficer(p,true);
+  const {name,email,phone} = validOfficer({name:p.name,email:p.email,phone:p.phone},true);
   if (!validPassword(p.password)) throw new ApiFault(passwordRule);
   if (p.password !== p.confirmPassword) throw new ApiFault('As senhas não conferem.');
   const id = crypto.randomUUID();
@@ -126,9 +143,9 @@ async function registerOfficer(db,p,request,env) {
   const registrationCode = randomSecret().slice(0,12);
   await db.batch([
     db.prepare(`INSERT INTO officers(id,re,name,company,team,email,role,active,password_hash,
-      must_change_password,created_at,updated_at,registration_hash)
-      VALUES(?,?,?,'','',?,'Policial',0,?,0,?,?,?)`)
-      .bind(id,re,name,email,await passwordHash(p.password),now,now,await hashToken(registrationCode)),
+      must_change_password,created_at,updated_at,registration_hash,phone)
+      VALUES(?,?,?,'','',?,'Policial',0,?,0,?,?,?,?)`)
+      .bind(id,re,name,email,await passwordHash(p.password),now,now,await hashToken(registrationCode),phone ?? ''),
     audit(db,null,'officer.register',id)
   ]);
   return ok({registrationCode});
@@ -157,10 +174,10 @@ async function importOfficers(db,p,actor) {
     const hash = await passwordHash(person.password);
     return [
       db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,
-        password_expires,created_at,updated_at,recovery_email)
-        VALUES(?,?,?,?,?,?,?,?,'Policial',?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
+        password_expires,created_at,updated_at,recovery_email,phone)
+        VALUES(?,?,?,?,?,?,?,?,'Policial',?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
         .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,
-          hash,expires,now,now,p.confirmEmails === true ? person.email : null),
+          hash,expires,now,now,p.confirmEmails === true ? person.email : null,person.phone ?? ''),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.import',id
         FROM officers WHERE id=? AND password_hash=?`).bind(actor,person.id,hash)
     ];
@@ -203,10 +220,10 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (action === 'saveProfile') {
-    const person = validOfficer(p,true);
+    const person = validOfficer(p,true,row.rank);
     await db.batch([
-      db.prepare('UPDATE officers SET name=?,war_name=?,rank=?,email=?,updated_at=? WHERE id=?')
-        .bind(person.name,person.warName,person.rank,person.email,now,user.id),
+      db.prepare('UPDATE officers SET name=?,war_name=?,rank=?,email=?,phone=coalesce(?,phone),updated_at=? WHERE id=?')
+        .bind(person.name,person.warName,person.rank,person.email,person.phone,now,user.id),
       audit(db,user.id,'officer.profile',user.id)
     ]);
     return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});
@@ -220,19 +237,19 @@ async function officerAction(db,p,auth,headers) {
   }
   if (action === 'importOfficers') return importOfficers(db,p,user.id);
   if (action === 'saveOfficer') {
-    const person = validOfficer(p);
+    const target = id ? await getOfficer(db,id) : null;
+    const person = validOfficer(p,false,target?.rank);
     if (!id) {
       if (!validPassword(p.password)) throw new ApiFault(passwordRule);
       const newId = crypto.randomUUID();
       await db.batch([
-        db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,password_expires,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(newId,person.re,person.name,person.warName,person.rank,person.company,
-            person.team,person.email,person.role,await passwordHash(p.password),Date.now()+TEMP_TIME,now,now),
+        db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,password_expires,created_at,updated_at,phone)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(newId,person.re,person.name,person.warName,person.rank,person.company,
+            person.team,person.email,person.role,await passwordHash(p.password),Date.now()+TEMP_TIME,now,now,person.phone ?? ''),
         audit(db,user.id,'officer.create',newId)
       ]);
       return ok({id:newId});
     }
-    const target = await getOfficer(db,id);
     if (target.re !== person.re) {
       // On first RE change, associate earlier rows with the stable officer ID.
       // A previous RE must remain reserved once it has public or legacy history.
@@ -241,8 +258,8 @@ async function officerAction(db,p,auth,headers) {
       if (existing) throw new ApiFault('O novo RE possui histórico sem vínculo com este cadastro.',409);
     }
     const changes = [
-      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,updated_at=? WHERE id=?`)
-        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,now,id),
+      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,phone=coalesce(?,phone),updated_at=? WHERE id=?`)
+        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,person.phone,now,id),
       audit(db,user.id,'officer.update',id)
     ];
     if (target.re !== person.re) {
