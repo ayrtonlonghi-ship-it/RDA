@@ -144,11 +144,6 @@ textarea {
 #registerForm .field-group, #resetForm .field-group { margin-bottom: 12px; }
 #btnRegister { width: 100%; margin: 4px 0 14px; }
 #resetForm form > .btn { width: 100%; margin: 4px 0 10px; }
-.audit-tabs { margin: 12px 0; }
-.audit-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-.audit-filters select { width: auto; }
-.audit-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.review-motives { margin: 0; padding-left: 18px; }
 .institutional-header img.emblem-right {
   width: min(100%, 150px);
   height: auto;
@@ -157,6 +152,12 @@ textarea {
   justify-self: center;
   filter: drop-shadow(0 0 .65px #fffbe4) drop-shadow(0 0 1.4px #fff9db);
 }
+.officer-contact { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.officer-contact:hover { color: #956900; }
+.user-meta .officer-contact:hover { color: var(--accent); }
+#userProfileBtn { cursor: pointer; }
+.launch-warnings ul { margin: 4px 0 0; padding-left: 18px; }
+.launch-warning-badge { display: block; width: max-content; margin-top: 4px; }
 
 .text-btn {
   background: none;

@@ -42,8 +42,6 @@
     dailyCompany: "",
     launches: [],
     officers: [],
-    auditSection: "reviews",
-    reviews: [],
     dailySheets: [],
     editingLaunch: null,
     formValues: {},
@@ -116,8 +114,8 @@
 
   function whatsappContact(phone,label) {
     return /^55[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(phone || "")
-      ? `<a class="link-action" href="https://wa.me/${phone}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
-      : "";
+      ? `<a class="officer-contact" href="https://wa.me/${phone}" target="_blank" rel="noopener noreferrer" title="Abrir conversa no WhatsApp">${esc(label)}</a>`
+      : esc(label);
   }
 
   function norm(s) {
@@ -210,8 +208,6 @@
     state.monthly = [];
     state.general = [];
     state.officers = [];
-    state.reviews = [];
-    state.auditSection = "reviews";
     state.dailySheets = [];
     state.monthlyInfo = null;
     state.editingLaunch = null;
@@ -219,7 +215,7 @@
     state.selectedLaunchIds.clear();
     drafts.clear();
     viewSeq++;
-    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","auditBody","reviewBody","detailBody"]) {
+    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","detailBody"]) {
       $(id).replaceChildren();
     }
     for (const modal of document.querySelectorAll(".modal-backdrop")) modal.classList.add("hidden");
@@ -270,7 +266,7 @@
     if (message) showAuthAlert(message, type);
   }
 
-  const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas", "auditoria"]);
+  const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
 
   async function enterApp() {
     $("authScreen").classList.add("hidden");
@@ -299,9 +295,9 @@
     if (!state.user) return;
     const name = state.user.name || "Policial";
     $("userAvatar").textContent = name.trim().charAt(0).toUpperCase() || "P";
-    $("userDisplayName").textContent = name;
+    $("userDisplayName").innerHTML = whatsappContact(state.user.phone,name);
     $("userDisplaySub").textContent = `${state.user.re} · ${state.user.role}`;
-    $("bannerUserName").textContent = `Você está lançando como ${name}`;
+    $("bannerUserName").innerHTML = `Você está lançando como ${whatsappContact(state.user.phone,name)}`;
     $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team}`;
   }
 
@@ -385,35 +381,6 @@
         state.dailySheets = daily.days;
         state.monthlyInfo = monthly.info;
         renderPlanilhas();
-      } else if (view === "auditoria") {
-        const reviews = state.auditSection === "reviews";
-        renderAuditTabs(reviews);
-        if (reviews) {
-          if (reset) state.reviewCursor = null;
-          const resolved = $("reviewResolved").checked;
-          const result = await apiCall("listLaunchReviews",{
-            month:state.month, company:$("reviewFilterCompany").value, cursor:state.reviewCursor, resolved
-          });
-          if (!current()) return;
-          state.reviews = result.reviews;
-          renderLaunchReviews(resolved);
-          $("reviewNext").disabled = !result.next;
-          $("reviewNext").onclick = () => {
-            state.reviewCursor = result.next;
-            loadCurrentView(false);
-          };
-        } else {
-          if (reset) state.auditCursor = null;
-          const result = await apiCall("listAudit", {before:state.auditCursor});
-          if (!current()) return;
-          $("auditBody").innerHTML = result.entries.map(row =>
-            `<tr><td>${esc(formatDateTimeBr(row.occurred_at))}</td><td>${esc(row.actor || "—")}</td><td>${esc(row.action)}</td><td>${esc(row.subject_id || "—")}</td></tr>`).join("");
-          $("auditNext").disabled = !result.next;
-          $("auditNext").onclick = () => {
-            state.auditCursor = result.next;
-            loadCurrentView(false);
-          };
-        }
       }
     } catch (err) {
       if (current()) toast(err.message);
@@ -472,7 +439,7 @@
 
   function populateCompanySelects() {
     const comps = listaCompanhias();
-    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany", "reviewFilterCompany"];
+    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany"];
     compSelects.forEach(id => {
       const sel = $(id);
       if (!sel) return;
@@ -540,6 +507,18 @@
   function launchStatusHtml(item) {
     return item.deleted ? '<span class="pill-badge red">Excluído</span>'
       : '<span class="pill-badge green">Salvo no D1</span>';
+  }
+
+  function launchWarningsHtml(item) {
+    const warnings = item.deleted ? [] : SCHEMA.avisosLancamento(item);
+    return warnings.length ? `<div class="auth-alert info launch-warnings"><strong>Confira o preenchimento</strong>
+      <ul>${warnings.map(warning=>`<li>${esc(warning)}</li>`).join("")}</ul></div>` : "";
+  }
+
+  function renderLaunchWarnings() {
+    $("formLaunchWarnings").innerHTML = launchWarningsHtml({
+      startTime:$("fStartTime").value,endTime:$("fEndTime").value,bo:state.formBos
+    });
   }
 
   // ===== VIEW 1: RESUMO MENSAL =====
@@ -674,6 +653,7 @@
       const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
       const deletable = canDeleteLaunch(item);
       const checked = state.selectedLaunchIds.has(item.id) ? "checked" : "";
+      const warnings = !item.deleted && SCHEMA.avisosLancamento(item).length;
       const checkCell = selectable
         ? `<td>${deletable ? `<input type="checkbox" class="lc-row-check" data-select-launch="${esc(item.id)}" ${checked} />` : ""}</td>`
         : "";
@@ -686,11 +666,11 @@
           </td>
           <td>${esc(launchTeamLabel(item) || "—")}</td>
           <td>
-            <div class="cell-main">${esc(item.responsavelNome)}</div>
+            <div class="cell-main">${whatsappContact(item.responsavelTelefone,item.responsavelNome)}</div>
             <div class="cell-sub">${esc(respSub)}</div>
           </td>
           <td><strong>${formatInt(k.autuacoes)}</strong></td>
-          <td>${launchStatusHtml(item)}</td>
+          <td>${launchStatusHtml(item)}${warnings ? '<span class="pill-badge amber launch-warning-badge">Conferir preenchimento</span>' : ''}</td>
           <td style="text-align:right;">
             <button class="link-action" type="button" data-detail-id="${esc(item.id)}">Ver detalhes</button>
           </td>
@@ -834,7 +814,7 @@
 
     $("nlEyebrow").textContent = "RETIFICAÇÃO DE ENVIO";
     $("nlTitle").textContent = `Editar lançamento · ${formatDateBr(launch.date)}`;
-    $("nlSub").textContent = `Editando envio de ${launch.responsavelNome} · ${launchActivity(launch)}.`;
+    $("nlSub").innerHTML = `Editando envio de ${whatsappContact(launch.responsavelTelefone,launch.responsavelNome)} · ${esc(launchActivity(launch))}.`;
     $("btnCancelEdit").classList.remove("hidden");
 
     $("fDate").value = launch.date || todayIso();
@@ -991,6 +971,7 @@
     applyTeamShiftRules();
     renderMetricSections();
     renderBoRows();
+    renderLaunchWarnings();
   }
 
   function renderMetricSections() {
@@ -1220,81 +1201,16 @@
     renderLaunchTableRows($("lcTableBody"), state.launches, "Nenhum lançamento encontrado com esses filtros.", {selectable:true});
   }
 
-  function renderAuditTabs(reviews) {
-    $("auditReviews").classList.toggle("hidden",!reviews);
-    $("auditHistory").classList.toggle("hidden",reviews);
-    for (const [id,active] of [["auditShowReviews",reviews],["auditShowHistory",!reviews]]) {
-      const button = $(id);
-      button.setAttribute("aria-pressed",String(active));
-      button.classList.toggle("btn-primary",active);
-      button.classList.toggle("btn-secondary",!active);
-    }
-  }
-
-  function renderLaunchReviews(resolved) {
-    const warnings = {
-      partial:"Informe os horários inicial e final.",
-      equal:"Os horários inicial e final são iguais."
-    };
-    $("reviewBody").innerHTML = state.reviews.map(review => {
-      const reasons = [
-        warnings[review.timeIssue],
-        review.boIssue ? "Há BO/BOPM sem natureza informada." : "",
-        review.manual || resolved ? review.note : ""
-      ].filter(Boolean);
-      return `<tr>
-        <td><strong>${esc(formatDateBr(review.day))}</strong><div class="cell-sub">${esc(review.company)} · ${esc(review.operation)}</div></td>
-        <td><strong>${esc(review.name || "—")}</strong><div class="cell-sub">${esc(review.re)}${review.declared ? " · RE declarado" : ""}</div></td>
-        <td>${reasons.length ? '<ul class="review-motives">'+reasons.map(reason=>`<li>${esc(reason)}</li>`).join("")+'</ul>' : "Revisado"}</td>
-        <td><div class="audit-actions">
-          <button type="button" class="link-action" data-review-open="${esc(review.id)}">Ver lançamento</button>
-          ${whatsappContact(review.phone,"Abrir WhatsApp") || '<span class="cell-sub">Sem telefone</span>'}
-          ${resolved ? "" : `<button type="button" class="link-action" data-review-resolve="${esc(review.id)}">Marcar como resolvida</button>`}
-        </div></td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="4"><div class="empty-state">Nenhuma pendência ${resolved ? "resolvida" : "em aberto"} neste mês.</div></td></tr>`;
-  }
-
-  function bindAuditEvents() {
-    $("auditShowReviews").onclick = () => {
-      state.auditSection = "reviews";
-      loadCurrentView();
-    };
-    $("auditShowHistory").onclick = () => {
-      state.auditSection = "history";
-      loadCurrentView();
-    };
-    $("reviewFilterCompany").onchange = $("reviewResolved").onchange =
-      $("reviewFirst").onclick = $("auditFirst").onclick = () => loadCurrentView();
-    $("reviewBody").onclick = async event => {
-      const button = event.target.closest("button[data-review-open],button[data-review-resolve]");
-      if (!button) return;
-      const review = state.reviews.find(row=>row.id === (button.dataset.reviewOpen || button.dataset.reviewResolve));
-      if (!review) return;
-      button.disabled = true;
-      try {
-        if (button.dataset.reviewOpen) {
-          const {launch} = await apiCall("getLaunchForReview",{id:review.id});
-          openDetailModal(review.id,launch);
-        } else {
-          await apiCall("resolveLaunchReview",{id:review.id,version:review.version});
-          await loadCurrentView();
-          toast("Pendência marcada como resolvida.");
-        }
-      } catch (error) { toast(error.message); }
-      finally { button.disabled = false; }
-    };
-  }
-
-  function openDetailModal(launchId,lookup) {
-    const item = lookup || [...state.launches, ...(state.recent || [])].find(x => x.id === launchId);
+  function openDetailModal(launchId) {
+    const item = [...state.launches, ...(state.recent || [])].find(x => x.id === launchId);
     if (!item) return;
 
     const cfg = SCHEMA.ATIVIDADES[item.operation] || SCHEMA.ATIVIDADES["RDA"];
     const vals = item.values || {};
 
     $("detailTitle").textContent = `${launchActivity(item)} · ${formatDateBr(item.date)}`;
-    $("detailSub").textContent = [launchTeamLabel(item),item.shift,`Enviado por ${item.responsavelNome} (${item.responsavelRe})`].filter(Boolean).join(" · ");
+    $("detailSub").innerHTML = [launchTeamLabel(item),item.shift].filter(Boolean).map(esc)
+      .concat(`Enviado por ${whatsappContact(item.responsavelTelefone,item.responsavelNome)} (${esc(item.responsavelRe)})`).join(" · ");
 
     let body = `
       <div class="form-grid-2" style="margin-bottom:14px;">
@@ -1304,6 +1220,8 @@
         <div><strong>Status:</strong> ${launchStatusHtml(item)}</div>
       </div>
     `;
+
+    body += launchWarningsHtml(item);
 
     // Lançamentos feitos pelo acesso sem login (Delegada/Dejem)
     if (item.origem === "SEM_LOGIN" || item.idEscala) {
@@ -1353,9 +1271,6 @@
     if (canEdit) {
       actions.push(`<button class="btn btn-primary" type="button" id="mdlEdit">Editar</button>`);
     }
-    if (!item.deleted && isAdmin()) {
-      actions.push('<button class="btn btn-secondary" type="button" id="mdlFlagReview">Sinalizar pendência</button>');
-    }
     if (item.deleted && isAdmin()) {
       actions.push('<button class="btn btn-primary" type="button" id="mdlRestore">Restaurar</button>');
     }
@@ -1373,19 +1288,6 @@
     $("mdlShareWa").onclick = () => {
       window.open("https://wa.me/?text=" + encodeURIComponent(waText), "_blank", "noopener,noreferrer");
     };
-    if ($("mdlFlagReview")) {
-      $("mdlFlagReview").onclick = async () => {
-        const note = prompt("Qual preenchimento precisa ser conferido?")?.trim();
-        if (!note) return;
-        if (note.length > 600) return toast("Use até 600 caracteres para descrever a pendência.");
-        try {
-          await apiCall("flagLaunchReview",{id:item.id,version:Number(item.version) || 1,note});
-          $("detailModal").classList.add("hidden");
-          toast("Pendência sinalizada na Auditoria.");
-          if (state.view === "auditoria") await loadCurrentView();
-        } catch (error) { toast(error.message); }
-      };
-    }
     if ($("mdlEdit")) {
       $("mdlEdit").onclick = () => {
         $("detailModal").classList.add("hidden");
@@ -1428,7 +1330,7 @@
     $("officersBody").innerHTML = filtered.map(o => `
       <tr>
         <td>
-          <div class="cell-main">${whatsappContact(o.phone,o.name) || esc(o.name)}</div>
+          <div class="cell-main">${whatsappContact(o.phone,o.name)}</div>
           <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
           ${o.rank ? `<div class="cell-sub">${esc(o.rank)}</div>` : ""}
         </td>
@@ -1934,7 +1836,6 @@
     $("btnSwitchUser").onclick = () => signOut("Entre com o usuário desejado.");
     $("userProfileBtn").onclick = () => openOfficerModal(state.user);
     $("btnOwnPassword").onclick = () => openChangePasswordModal(false);
-    bindAuditEvents();
 
     $("globalMonthPicker").onchange = async (e) => {
       if (!e.target.value) return;
@@ -2106,6 +2007,10 @@
       $(id).addEventListener("input", saveDraft);
       $(id).addEventListener("change", saveDraft);
     });
+    for (const id of ["fStartTime","fEndTime"]) {
+      $(id).addEventListener("input",renderLaunchWarnings);
+      $(id).addEventListener("change",renderLaunchWarnings);
+    }
 
     $("metricSearch").oninput = renderMetricSections;
 
@@ -2146,6 +2051,7 @@
       const field = e.target.dataset.boField;
       if (state.formBos[idx] && field) {
         state.formBos[idx][field] = e.target.value;
+        renderLaunchWarnings();
         saveDraft();
       }
     });
@@ -2155,6 +2061,7 @@
       if (!btn) return;
       state.formBos.splice(Number(btn.dataset.removeBo), 1);
       renderBoRows();
+      renderLaunchWarnings();
       saveDraft();
     });
 

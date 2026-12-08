@@ -545,8 +545,11 @@
         </table></div>`
       : "";
     const notes = p.notes ? `<div class="pub-review-group"><h3>Observações</h3><p style="margin:0;white-space:pre-wrap;">${esc(p.notes)}</p></div>` : "";
+    const warnings = SCHEMA.avisosLancamento(p);
+    const notices = warnings.length ? `<div class="auth-alert info launch-warnings"><strong>Confira o preenchimento</strong>
+      <ul>${warnings.map(warning => `<li>${esc(warning)}</li>`).join("")}</ul></div>` : "";
 
-    $("pubReviewBody").innerHTML = servico +
+    $("pubReviewBody").innerHTML = notices + servico +
       (groups || `<div class="pub-review-group"><h3>Resultados</h3><p class="pub-review-empty">Todos os resultados foram informados como 0.</p></div>`) +
       (groups ? `<p class="pub-hint" style="margin:-4px 0 14px;">Os demais resultados foram informados como 0.</p>` : "") +
       totals + bos + notes;

@@ -71,11 +71,9 @@ try {
       await detailsLink.click();
       await page.locator('#detailModal').waitFor();
       assert.equal(await page.locator('#mdlDownloadDay').count(),0);
-      if (width === 1366) {
-        page.once('dialog',dialog=>dialog.accept('PENDÊNCIA FICTÍCIA'));
-        await page.locator('#mdlFlagReview').click();
-        await page.locator('#detailModal').waitFor({state:'hidden'});
-      } else await page.locator('#detailModal [data-close-modal]').click();
+      assert.equal(await page.locator('#mdlFlagReview').count(),0);
+      assert.equal(await page.locator('[data-view="auditoria"]').count(),0);
+      await page.locator('#detailModal [data-close-modal]').click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
       if (overflow > 1) {
         console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => [e,e.getBoundingClientRect()])
@@ -121,19 +119,14 @@ try {
       await page.locator('#ofPhone').waitFor();
       assert.equal(await page.locator('#ofTeam option').filter({hasText:/DEJEM|DELEGADA/i}).count(),0);
       await page.locator('#officerModal [data-close-modal]').click();
-      if (width === 390 && !await page.locator('[data-view="auditoria"]').isVisible()) await page.locator('#mobileMenuBtn').click();
-      await page.locator('[data-view="auditoria"]').click();
-      await page.locator('#reviewBody tr').first().waitFor();
-      if (width === 1366) {
-        const flagged = page.locator('#reviewBody tr').filter({hasText:'PENDÊNCIA FICTÍCIA'});
-        await flagged.waitFor();
-        await flagged.getByRole('button',{name:'Ver lançamento'}).click();
-        await page.locator('#detailModal [data-close-modal]').click();
-        await flagged.getByRole('button',{name:'Marcar como resolvida'}).click();
-        await flagged.waitFor({state:'hidden'});
-      }
-      await page.locator('#auditShowHistory').click();
-      await page.locator('#auditBody tr').first().waitFor();
+      if (width === 390 && !await page.locator('[data-view="novo-lancamento"]').isVisible()) await page.locator('#mobileMenuBtn').click();
+      await page.locator('[data-view="novo-lancamento"]').click();
+      await page.locator('#fStartTime').fill('22:00');
+      await page.locator('#formLaunchWarnings').getByText(/Só um dos dois campos/).waitFor();
+      await page.locator('#fEndTime').fill('22:00');
+      await page.locator('#formLaunchWarnings').getByText(/Início e fim são iguais/).waitFor();
+      await page.locator('#fEndTime').fill('06:00');
+      assert.equal(await page.locator('#formLaunchWarnings li').count(),0);
       await page.screenshot({path:'test-results/painel-'+width+'.png'});
       if (width === 1366) {
         await page.locator('[data-view="planilhas"]').click();

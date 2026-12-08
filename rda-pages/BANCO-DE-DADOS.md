@@ -17,4 +17,4 @@ Administradores gerenciam cadastro, perfis, planilhas, resumos, recuperação e 
 
 As versões em `launches.data` ajudam a detectar alterações concorrentes. Os eventos de criação, correção, exclusão e restauração são inseridos por gatilhos. As auditorias de exportação são criadas após a montagem do arquivo. Os registros de auditoria guardam eventos, identificadores e datas. Para recuperar o conteúdo de uma versão anterior do formulário, use a cópia de segurança correspondente.
 
-A Auditoria inclui pendências de preenchimento. O RDA sinaliza horários incompletos ou iguais e BO/BOPM com dados e sem natureza. A administração pode adicionar o motivo de uma pendência e marcar a versão revisada como resolvida. A resolução é vinculada à versão, permitindo nova análise se o lançamento mudar. Os telefones do cadastro são usados para abrir o contato no WhatsApp na área administrativa.
+O RDA sinaliza horários incompletos ou iguais e BO/BOPM com dados e sem natureza na tela de lançamento. Os avisos são calculados com os dados em exibição. Os telefones do cadastro são usados para abrir o WhatsApp pelo nome do responsável nas telas autenticadas.

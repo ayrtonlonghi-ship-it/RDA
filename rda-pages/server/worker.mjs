@@ -1,7 +1,6 @@
 const downloads = new Set(['exportDayXlsx','exportMonthlyXlsx','exportDayCsv','exportMonthCsv']);
 const adminOnly = new Set([...downloads,'listDailySheets','listOfficers','getMonthlyInfo','getLaunchSummary',
-  'saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit',
-  'listLaunchReviews','getLaunchForReview','flagLaunchReview','resolveLaunchReview']);
+  'saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
 const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','importOfficers','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail']);
 const dayPattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -57,9 +56,6 @@ async function api(p, db, request, env, headers, ctx) {
     case 'listLaunches': return listLaunches(db,p,user);
     case 'getLaunchSummary': return getLaunchSummary(db,p,user);
     case 'listDailySheets': return listDailySheets(db,p);
-    case 'listLaunchReviews': return listLaunchReviews(db,p);
-    case 'getLaunchForReview': return getLaunchForReview(db,p.id);
-    case 'flagLaunchReview': case 'resolveLaunchReview': return updateLaunchReview(db,p,user);
     case 'listAudit': {
       const cursor = Number.isSafeInteger(p.before) && p.before > 0 ? p.before : Number.MAX_SAFE_INTEGER;
       const {results} = await db.prepare(`SELECT a.id,a.occurred_at,a.action,a.subject_id,o.re AS actor

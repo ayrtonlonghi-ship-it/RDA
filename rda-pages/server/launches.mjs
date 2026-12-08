@@ -138,7 +138,7 @@ async function storeLaunch(db,p,user) {
       .bind(launch.date,JSON.stringify(launch),dateTime,user?.id ?? null,launchSearch(launch),
         target,prior.data,Number(Boolean(user)),now).run();
     if (!result.meta.changes) throw new ApiFault('O lançamento mudou. Abra a versão atual antes de corrigir.',409,'stale_launch');
-    return ok({launch,corrigido:true});
+    return ok({launch:user ? await authenticatedLaunchView(db,target) : launch,corrigido:true});
   }
 
   const requestKey = p.requestKey;
@@ -160,15 +160,15 @@ async function storeLaunch(db,p,user) {
     .bind(launch.id,launch.date,launch.responsavelRe,credentials?.key ?? null,JSON.stringify(launch),user?.id ?? null,
       dateTime,user?.id ?? null,credentials?.hash ?? null,credentials ? now+48*3600000 : null,
       user ? requestKey : null,launchSearch(launch)).run();
-  if (result.meta.changes) return ok({launch});
+  if (result.meta.changes) return ok({launch:user ? {...launch,responsavelTelefone:user.phone || ''} : launch});
   if (!user) {
     const replay = await db.prepare('SELECT data FROM launches WHERE public_key=? AND correction_hash=? AND correction_expires>? AND deleted=0')
       .bind(credentials.key,credentials.hash,now).first();
     if (replay) return ok({launch:JSON.parse(replay.data)});
     throw new ApiFault('O envio não pôde ser confirmado. Se já o registrou, use o código de correção ou procure a administração.',409);
   }
-  const replay = await db.prepare('SELECT data FROM launches WHERE officer_id=? AND request_key=?').bind(user.id,requestKey).first();
-  if (replay) return ok({launch:JSON.parse(replay.data)});
+  const replay = await db.prepare(`SELECT ${launchViewFields} FROM launches WHERE officer_id=? AND request_key=?`).bind(user.id,requestKey).first();
+  if (replay) return ok({launch:launchView(replay)});
   throw new ApiFault('Não foi possível confirmar o lançamento.',409);
 }
 

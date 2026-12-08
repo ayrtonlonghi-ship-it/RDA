@@ -226,9 +226,20 @@ window.RDA_SCHEMA = (() => {
   // "Cód da natureza do BO e BOPM" da aba RDA da planilha da companhia.
   Object.values(ATIVIDADES).forEach(a => { a.supportsBo = true; });
 
+  function avisosLancamento({startTime,endTime,bo}) {
+    const avisos = [];
+    if (Boolean(startTime) !== Boolean(endTime)) avisos.push("Confira o horário. Só um dos dois campos foi preenchido.");
+    if (startTime && startTime === endTime) avisos.push("Confira o horário. Início e fim são iguais.");
+    if (Array.isArray(bo) && bo.some(registro => registro && !String(registro.nature || "").trim() &&
+        [registro.vehicle,registro.ticket,registro.station,registro.bopc].some(valor => String(valor || "").trim()))) {
+      avisos.push("Confira o BO/BOPM. Há ocorrência sem natureza informada.");
+    }
+    return avisos;
+  }
+
   return {
     EQUIPES, POSTOS_PM, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES)
+    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento
   };
 })();
