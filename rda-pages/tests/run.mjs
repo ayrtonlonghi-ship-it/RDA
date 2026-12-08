@@ -14,7 +14,7 @@ for (const directory of ['web','server']) {
   }
 }
 run(js,['--check','pages-dist/_worker.js']);
-run(js,['--test','tests/integration.test.mjs']);
+run(js,['--test','tests/integration.test.mjs','tests/recovery.test.mjs']);
 const python = process.env.RDA_PYTHON || 'python';
 run(python,['tests/check-migration.py']);
 run(python,['tests/check-xlsx.py']);

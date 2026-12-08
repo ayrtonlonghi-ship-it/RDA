@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {createHmac,randomBytes,randomUUID} from 'node:crypto';
+import {readFile,readdir} from 'node:fs/promises';
+import test from 'node:test';
+import {setTimeout} from 'node:timers/promises';
+import {runInNewContext} from 'node:vm';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {passwordHash} from '../server/password.mjs';
+
+test('recuperação envia somente ao e-mail confirmado e consome o código uma vez', async t => {
+  const secret = randomBytes(32).toString('hex');
+  const origin = 'http://127.0.0.1';
+  const mailUrl = 'https://script.google.com/macros/s/fixture/exec';
+  const mailbox = [];
+  const properties = new Map([['RDA_MAIL_KEY',secret]]);
+  const hmac = (key,body) => createHmac('sha256',key).update(body).digest('hex');
+  const relay = runInNewContext(await readFile('scripts/recovery-mail.gs','utf8')+'\ndoPost',{
+    Utilities:{Charset:{UTF_8:'UTF-8'},computeHmacSha256Signature:(body,key)=>[...Buffer.from(hmac(key,body),'hex')]},
+    MailApp:{getRemainingDailyQuota:()=>100,sendEmail:message=>mailbox.push(message)},
+    PropertiesService:{getScriptProperties:()=>({
+      getProperty:key=>properties.get(key),setProperty:(key,val)=>properties.set(key,val),
+      getProperties:()=>Object.fromEntries(properties),deleteProperty:key=>properties.delete(key)
+    })},
+    LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})},
+    ContentService:{MimeType:{JSON:'json'},createTextOutput:json=>({setMimeType:()=>JSON.parse(json)})},
+    console
+  });
+  const callRelay = body => relay({postData:{contents:body}});
+  assert.equal(callRelay('{}').sent,false);
+  let packet;
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    scriptPath:'pages-dist/_worker.js',modules:true,compatibilityDate:'2026-06-01',d1Databases:{DB:'recovery-test'},
+    bindings:{RDA_RATE_SECRET:secret,RDA_MAIL_KEY:secret,RDA_MAIL_URL:mailUrl},
+    outboundService:async request => {
+      assert.equal(request.url,mailUrl);
+      packet = await request.text();
+      return Response.json(callRelay(packet));
+    }
+  }));
+  t.after(()=>mf.dispose());
+  const db = await mf.getD1Database('DB');
+  for (const file of (await readdir('migrations')).filter(name=>name.endsWith('.sql')).sort()) {
+    const migration = (await readFile('migrations/'+file,'utf8')).replace(/^-->.*$/gm,'').trim();
+    await db.batch(migration.split(/;\r?\n(?=\s*(?:CREATE|ALTER|INSERT|UPDATE|DROP)\b)/).map(sql=>db.prepare(sql)));
+  }
+  const re = '900994-0', adminRe = '900995-0';
+  const email = 'teste-recuperacao@policiamilitar.sp.gov.br';
+  const password = 'SenhaTeste123';
+  const newPassword = 'SenhaNova321';
+  const id = randomUUID(), adminId = randomUUID(), now = new Date().toISOString();
+  for (const [uid,reg,address,role] of [[id,re,email,'Policial'],[adminId,adminRe,'administrador@policiamilitar.sp.gov.br','Administrador']]) {
+    await db.prepare(`INSERT INTO officers(id,re,name,email,company,team,role,password_hash,must_change_password,created_at,updated_at)
+      VALUES(?,?,?,?,'2ª Cia','ADM',?,?,0,?,?)`).bind(uid,reg,'PESSOA FICTÍCIA',address,role,await passwordHash(password),now,now).run();
+  }
+  function client() {
+    let cookie = '';
+    return async (action, data={}, expected) => {
+      const res = await mf.dispatchFetch(origin+'/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},
+        body:JSON.stringify({action,...data})});
+      const body = await res.json();
+      if (expected) assert.equal(res.status,expected,JSON.stringify({action,body}));
+      if (res.headers.has('Set-Cookie')) cookie=res.headers.get('Set-Cookie').split(';')[0];
+      return {status:res.status,body};
+    };
+  }
+  const anon = client(), admin = client(), officer = client();
+  const missing = await anon('requestPasswordReset',{re:'900990-0'},200);
+  assert.deepEqual(await anon('requestPasswordReset',{re},200),missing);
+  assert.equal(mailbox.length,0);
+  await officer('login',{re,password},200);
+  await officer('confirmRecoveryEmail',{id,email},403);
+  await admin('login',{re:adminRe,password},200);
+  await admin('confirmRecoveryEmail',{id,email:'outro@policiamilitar.sp.gov.br'},400);
+  await admin('confirmRecoveryEmail',{id,email},200);
+  assert.deepEqual(await anon('requestPasswordReset',{re,email:'externo@example.com'},200),missing);
+  for (let i=0; !mailbox.length && i<25; i++) await setTimeout(100);
+  assert.equal(mailbox.length,1);
+  assert.equal(mailbox[0].to,email);
+  const code = /senha do RDA é ([A-F0-9]{10})/.exec(mailbox[0].body)?.[1];
+  assert.ok(code);
+  assert.equal(callRelay(packet).sent,false);
+  assert.equal(mailbox.length,1);
+  assert.notEqual((await db.prepare('SELECT code_hash FROM password_recovery WHERE officer_id=?').bind(id).first()).code_hash,code);
+  const reset = {re,code,newPassword,confirmPassword:newPassword};
+  await anon('confirmPasswordReset',{...reset,code:'F'.repeat(10)},400);
+  const results = await Promise.all([anon('confirmPasswordReset',reset),anon('confirmPasswordReset',reset)]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,400]);
+  await officer('me',{},401);
+  await officer('login',{re,password},401);
+  await officer('login',{re,password:newPassword},200);
+  await officer('saveProfile',{name:'PESSOA FICTÍCIA',email:'novo@policiamilitar.sp.gov.br'},200);
+  assert.equal((await officer('me',{},200)).body.user.recoveryEmailConfirmed,false);
+});

@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA - 2ª CIA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-6" />
+  <link rel="stylesheet" href="styles.css?v=d1-7" />
 </head>
 <body>
 
@@ -79,7 +79,32 @@
       </form>
 
       <div id="resetForm" class="hidden">
-        <p class="auth-subtitle">Solicite à administração uma senha temporária pelos canais institucionais. A senha expira em 48 horas e deve ser alterada ao entrar.</p>
+        <p class="auth-subtitle">Receba um código no e-mail institucional confirmado no seu cadastro.</p>
+        <form id="resetRequest">
+          <div class="field-group">
+            <label class="field-label" for="resetRe">Identificação funcional (RE) com dígito</label>
+            <input id="resetRe" class="input" autocomplete="username" maxlength="8" required />
+          </div>
+          <button type="submit" class="btn btn-primary" id="btnResetRequest">Enviar código</button>
+        </form>
+        <form id="resetConfirm" class="hidden">
+          <div class="field-group">
+            <label class="field-label" for="resetCode">Código recebido no e-mail</label>
+            <input id="resetCode" class="input" autocomplete="one-time-code" spellcheck="false"
+              maxlength="10" pattern="[a-fA-F0-9]{10}" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="resetPassword">Nova senha (mínimo 8 caracteres)</label>
+            <input id="resetPassword" class="input" type="password" autocomplete="new-password" minlength="8" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="resetRepeat">Confirme a nova senha</label>
+            <input id="resetRepeat" class="input" type="password" autocomplete="new-password" minlength="8" required />
+          </div>
+          <button type="submit" class="btn btn-primary" id="btnResetConfirm">Redefinir senha</button>
+          <button type="button" class="text-btn" id="btnResetRestart">Solicitar outro código</button>
+        </form>
+        <p class="pub-hint">Se o e-mail não estiver confirmado, solicite uma senha temporária pelos canais institucionais.</p>
         <button type="button" class="text-btn" id="btnBackFromReset">Voltar para o login</button>
       </div>
     </div>
@@ -1059,7 +1084,7 @@
 
   <script src="config.js?v=d1-2"></script>
   <script src="schema.js?v=d1-2"></script>
-  <script src="app.js?v=d1-5"></script>
+  <script src="app.js?v=d1-7"></script>
   <script src="publico.js?v=d1-escala"></script>
 <script src="visual.js?v=2"></script>
 </body>

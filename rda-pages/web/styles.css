@@ -141,8 +141,9 @@ textarea {
   flex-wrap: wrap;
 }
 
-#registerForm .field-group { margin-bottom: 12px; }
+#registerForm .field-group, #resetForm .field-group { margin-bottom: 12px; }
 #btnRegister { width: 100%; margin: 4px 0 14px; }
+#resetForm form > .btn { width: 100%; margin: 4px 0 10px; }
 .institutional-header img.emblem-right {
   width: min(100%, 150px);
   height: auto;

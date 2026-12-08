@@ -10,7 +10,7 @@ const templates = Object.fromEntries(readdirSync(templateDirectory).filter(name 
   name.slice('RDA_MODELO_'.length,-'.xlsx'.length),readFileSync(templateDirectory+'/'+name).toString('base64')
 ]));
 const shared = readFileSync('web/schema.js','utf8');
-const modules = ['worker','password','auth','launches','queries','export','template','daily-template'];
+const modules = ['worker','password','auth','recovery','launches','queries','export','template','daily-template'];
 const schemaSource = 'const schema = (() => { const window = {};\n'+shared+'\nreturn window.RDA_SCHEMA; })();\n'+
   'const {METRICS:metrics,TOTAIS:metricTotals,COMPANHIAS:companies} = schema;\n';
 const source = name => readFileSync('server/'+name+'.mjs','utf8').replace(/^export (?=(?:async )?function )/gm,'');

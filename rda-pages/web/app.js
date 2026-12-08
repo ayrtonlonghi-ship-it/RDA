@@ -1314,7 +1314,10 @@
           <div class="cell-main">${esc(o.team)}</div>
           <div class="cell-sub">${esc(o.companhia || "A definir")}</div>
         </td>
-        <td>${esc(o.email || "—")}</td>
+        <td>
+          ${esc(o.email || "—")}
+          ${o.recoveryEmailConfirmed ? '<div class="cell-sub">Confirmado para recuperação</div>' : ''}
+        </td>
         <td>
           <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Pendente" : "Inativo"}</span>
         </td>
@@ -1322,6 +1325,7 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
             <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
+            ${o.active && !o.recoveryEmailConfirmed && o.email ? `<button class="link-action" type="button" data-recovery-email="${esc(o.id)}">Confirmar e-mail</button>` : ''}
             <button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
               ${o.active ? "Desativar" : o.pendingRegistration ? "Aprovar" : "Reativar"}
             </button>
@@ -1559,8 +1563,63 @@
   // ===== EVENTOS =====
   function bindEvents() {
     // Login & Auth
-    $("btnShowReset").onclick = () => switchAuthMode("resetForm");
-    $("btnBackFromReset").onclick = () => switchAuthMode("loginForm");
+    function resetToRequest() {
+      $("resetRequest").classList.remove("hidden");
+      $("resetConfirm").classList.add("hidden");
+      $("resetConfirm").reset();
+      showAuthAlert("");
+    }
+    $("btnShowReset").onclick = () => {
+      resetToRequest();
+      $("resetRe").value = $("loginRe").value;
+      switchAuthMode("resetForm");
+      $("resetRe").focus();
+    };
+    $("btnBackFromReset").onclick = () => {
+      $("resetRequest").reset();
+      resetToRequest();
+      switchAuthMode("loginForm");
+    };
+    $("btnResetRestart").onclick = resetToRequest;
+    $("resetRequest").onsubmit = async event => {
+      event.preventDefault();
+      const button = $("btnResetRequest");
+      button.disabled = true;
+      showAuthAlert("");
+      try {
+        const reply = await apiCall("requestPasswordReset",{re:$("resetRe").value},{skipAuth:true});
+        showAuthAlert(reply.message,"info");
+        if (reply.available) {
+          $("resetRequest").classList.add("hidden");
+          $("resetConfirm").classList.remove("hidden");
+          $("resetCode").focus();
+        }
+      } catch (error) {
+        showAuthAlert(error.message,"error");
+      } finally {
+        button.disabled = false;
+      }
+    };
+    $("resetConfirm").onsubmit = async event => {
+      event.preventDefault();
+      const button = $("btnResetConfirm");
+      const newPassword = $("resetPassword").value;
+      const confirmPassword = $("resetRepeat").value;
+      if (newPassword !== confirmPassword) return showAuthAlert("As senhas não conferem.","error");
+      button.disabled = true;
+      showAuthAlert("");
+      try {
+        const re = $("resetRe").value;
+        await apiCall("confirmPasswordReset",{re,code:$("resetCode").value,newPassword,confirmPassword},{skipAuth:true});
+        $("btnBackFromReset").click();
+        $("loginRe").value = re;
+        showAuthAlert("Senha atualizada. Entre com a nova senha.","info");
+      } catch (error) {
+        showAuthAlert(error.message,"error");
+      } finally {
+        button.disabled = false;
+      }
+    };
     $("btnShowRegister").onclick = () => {
       switchAuthMode("registerForm");
       $("regName").focus();
@@ -1975,11 +2034,20 @@
     $("officersBody").onclick = async (e) => {
       const editId = e.target.closest("[data-edit-officer]")?.dataset.editOfficer;
       const resetId = e.target.closest("[data-reset-officer]")?.dataset.resetOfficer;
+      const recoveryId = e.target.closest("[data-recovery-email]")?.dataset.recoveryEmail;
       const toggleId = e.target.closest("[data-toggle-officer]")?.dataset.toggleOfficer;
 
       if (editId) {
         const off = state.officers.find(o => o.id === editId);
         if (off) openOfficerModal(off);
+      } else if (recoveryId) {
+        const off = state.officers.find(o => o.id === recoveryId);
+        if (!off || !confirm(`Você verificou por um canal institucional que ${off.email} pertence a ${off.name} e autoriza seu uso para recuperar a senha?`)) return;
+        try {
+          await apiCall("confirmRecoveryEmail",{id:off.id,email:off.email});
+          toast("E-mail confirmado para recuperação.");
+          await refreshAllData();
+        } catch (err) { toast(err.message); }
       } else if (resetId) {
         const off = state.officers.find(o => o.id === resetId);
         if (!off) return;

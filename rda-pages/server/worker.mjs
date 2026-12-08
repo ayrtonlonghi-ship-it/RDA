@@ -1,7 +1,7 @@
 const downloads = new Set(['exportDayXlsx','exportMonthlyXlsx','exportDayCsv','exportMonthCsv']);
 const adminOnly = new Set([...downloads,'listDailySheets','listOfficers','getMonthlyInfo','getLaunchSummary',
-  'saveOfficer','toggleOfficerActive','adminResetPassword','restoreLaunch','listAudit']);
-const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','toggleOfficerActive','adminResetPassword']);
+  'saveOfficer','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail','restoreLaunch','listAudit']);
+const staffActions = new Set(['logout','changePassword','saveProfile','listOfficers','saveOfficer','toggleOfficerActive','adminResetPassword','confirmRecoveryEmail']);
 const dayPattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ok = data => ({ok:true,...data});
@@ -18,13 +18,11 @@ class ApiFault extends Error {
 }
 const hashToken = async token => base64(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token))));
 
-async function api(p, db, request, env, headers) {
+async function api(p, db, request, env, headers, ctx) {
   const {action} = p;
   if (action === 'login') return login(db,p,request,env,headers);
-  if (action === 'requestPasswordReset') {
-    return ok({message:'Solicite à administração uma senha temporária pelos canais institucionais.'});
-  }
-  if (action === 'confirmPasswordReset') throw new ApiFault('A recuperação é atendida pela administração.',403);
+  if (action === 'requestPasswordReset') return requestPasswordRecovery(db,p,request,env,ctx);
+  if (action === 'confirmPasswordReset') return confirmPasswordRecovery(db,p,request,env);
   if (action === 'register') return registerOfficer(db,p,request,env);
   if (action === 'publicFindDejemDelegada' || action === 'publicSubmitDejemDelegada') {
     if (action === 'publicFindDejemDelegada') {
@@ -110,7 +108,7 @@ async function readPayload(request) {
 }
 
 export default {
-  async fetch(request,env) {
+  async fetch(request,env,ctx) {
     const url = new URL(request.url);
     const headers = new Headers({...securityHeaders,'Cache-Control':'no-store'});
     if (url.pathname !== '/api') {
@@ -125,7 +123,7 @@ export default {
       if (request.headers.get('Origin') !== url.origin) throw new ApiFault('Origem não autorizada.',403);
       if (!env.DB) throw new ApiFault('Banco D1 ainda não configurado.',503);
       const payload = await readPayload(request);
-      const reply = await api(payload,env.DB,request,env,headers);
+      const reply = await api(payload,env.DB,request,env,headers,ctx);
       return Response.json(reply,{headers});
     } catch (cause) {
       if (cause instanceof ApiFault) return Response.json(error(cause.message,cause.code),{status:cause.status,headers});
@@ -134,6 +132,9 @@ export default {
       }
       if (String(cause.message).includes('UNIQUE constraint failed: officers.re')) {
         return Response.json(error('Já existe cadastro com esse RE.','duplicate_re'),{status:409,headers});
+      }
+      if (String(cause.message).includes('UNIQUE constraint failed: officers.recovery_email')) {
+        return Response.json(error('Este e-mail já está confirmado em outro cadastro.','duplicate_recovery_email'),{status:409,headers});
       }
       if (/overloaded|SQLITE_BUSY|too many concurrent/i.test(String(cause.message))) {
         headers.set('Retry-After','2');

@@ -9,13 +9,14 @@ const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
 const authCookie = '__Host-rda-session';
 const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
 const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password,registration_hash IS NOT NULL AS pending_registration';
+const officerFields = 'id,re,name,war_name,rank,company,team,email,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,registration_hash IS NOT NULL AS pending_registration';
 
 function officerView(row) {
   return {
     id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
     team:row.team, email:row.email, role:row.role, active:Boolean(row.active),
-    mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration), createdAt:row.created_at,
+    mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration),
+    recoveryEmailConfirmed:Boolean(row.recovery_email), createdAt:row.created_at,
     updatedAt:row.updated_at, lastAccess:row.last_access
   };
 }
@@ -210,6 +211,21 @@ async function officerAction(db,p,auth,headers) {
     return ok({id});
   }
   const target = await getOfficer(db,id);
+  if (action === 'confirmRecoveryEmail') {
+    const email = trim(p.email,160).toLowerCase();
+    if (!target.active || !EMAIL.test(email) || email !== target.email) {
+      throw new ApiFault('Use o e-mail institucional atual de um cadastro ativo.');
+    }
+    const [change] = await db.batch([
+      db.prepare('UPDATE officers SET recovery_email=?,updated_at=? WHERE id=? AND email=? AND active=1')
+        .bind(email,now,id,email),
+      db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+        SELECT ?,'officer.recovery_email.confirm',id FROM officers WHERE id=? AND recovery_email=? AND updated_at=?`)
+        .bind(user.id,id,email,now)
+    ]);
+    if (!change.meta.changes) throw new ApiFault('O cadastro foi alterado. Confira o e-mail novamente.',409);
+    return ok();
+  }
   if (action === 'toggleOfficerActive') {
     if (typeof p.active !== 'boolean') throw new ApiFault('Informe se o acesso deve ficar ativo.');
     let registrationProof = '';
