@@ -81,12 +81,13 @@ async function exportData(db,p) {
   const daily = p.action.startsWith('exportDay');
   const period = daily ? p.date : p.month;
   if (!(daily ? validDate(period) : typeof period === "string" && monthPattern.test(period))) return error('Selecione uma data ou mês.');
-  if (daily && !companies.includes(p.company)) return error('Selecione a companhia para a planilha diária.');
+  if (daily && p.company !== 'ALL' && !companies.includes(p.company)) return error('Selecione a companhia para a planilha diária.');
   const csv = p.action.endsWith('Csv');
   const company = daily ? p.company : null;
-  const prefix = daily ? 'RDA_DIARIO_'+company.replace(/[^0-9A-Z]/gi,'').toUpperCase()+'_'+period : 'RDA_MENSAL_'+period;
+  const unit = company === 'ALL' ? 'BTL' : company?.replace(/[^0-9A-Z]/gi,'').toUpperCase();
+  const prefix = daily ? 'RDA_DIARIO_'+unit+'_'+period : 'RDA_MENSAL_'+period;
   const filename = prefix+(csv ? '.csv' : '.xlsx');
-  const key = company === 'PTT' ? 'PTT' : company ? company[0]+'CIA' : 'MENSAL';
+  const key = company === 'ALL' || company === 'EM' ? 'BTL' : company === 'PTT' ? 'PTT' : company ? company[0]+'CIA' : 'MENSAL';
   if (p.paged === true) {
     const page = await exportPage(db,p,period,daily);
     return ok({...page,period,company,filename,model:!csv && !p.cursor ? templates[key] : undefined});

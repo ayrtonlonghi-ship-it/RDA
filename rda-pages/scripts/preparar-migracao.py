@@ -10,7 +10,7 @@ import sys
 import unicodedata
 from uuid import UUID, uuid5
 
-COMPANIES = {'1ª Cia', '2ª Cia', '3ª Cia', '4ª Cia', 'PTT'}
+COMPANIES = {'1ª Cia', '2ª Cia', '3ª Cia', '4ª Cia', 'PTT', 'EM'}
 SHIFTS = {'Matutino', 'Vespertino', 'Noturno'}
 NAMESPACE = UUID('556c9748-4170-4742-b01b-804e59171052')
 SCHEMA = (Path(__file__).resolve().parent.parent / 'web' / 'schema.js').read_text(encoding='utf8')

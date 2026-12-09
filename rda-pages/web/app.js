@@ -10,7 +10,7 @@
 
   // Companhias de reserva — usadas se o schema.js carregado for antigo (cache) ou se
   // a lista não tiver chegado do servidor. Evita que o formulário quebre.
-  const COMPANHIAS_FALLBACK = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+  const COMPANHIAS_FALLBACK = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT", "EM"];
 
   function listaCompanhias() {
     if (state.companies && state.companies.length) return state.companies;
@@ -461,8 +461,9 @@
     if (compSel) {
       const comps = listaCompanhias();
       const prev = compSel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
-      compSel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
-      if (comps.some(c => c.nome === prev)) compSel.value = prev;
+      compSel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("")+
+        '<option value="ALL">Batalhão consolidado</option>';
+      if (prev === "ALL" || comps.some(c => c.nome === prev)) compSel.value = prev;
       state.dailyCompany = compSel.value;
     }
 
@@ -1516,14 +1517,6 @@
   // ===== VIEW 6: PLANILHAS DIÁRIAS =====
   function renderPlanilhas() {
     if ($("cfgMonthLabel")) $("cfgMonthLabel").textContent = formatMonthLabel(state.month);
-    const comps = listaCompanhias();
-    const sel = $("selDailyCompany");
-    if (sel) {
-      const prev = sel.value || state.dailyCompany || (state.user && state.user.companhia) || comps[0].nome;
-      sel.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
-      if (comps.some(c => c.nome === prev)) sel.value = prev;
-      state.dailyCompany = sel.value;
-    }
     const mensalInfo = state.monthlyInfo;
     if ($("monthlyStatus")) {
       $("monthlyStatus").textContent = mensalInfo
@@ -1653,7 +1646,7 @@
       }
     }
     const csv = action.endsWith("Csv");
-    const worker = new Worker("/workbook.worker.js?v=d1-5",{type:"module"});
+    const worker = new Worker("/workbook.worker.js?v=d1-6",{type:"module"});
     try {
       const buffer = await new Promise((resolve,reject) => {
         worker.onmessage = ({data:response}) => response.error ? reject(new Error(response.error)) : resolve(response.workbook);
@@ -2314,11 +2307,8 @@
       $("selDailyCompany").onchange = async (e) => {
         state.dailyCompany = e.target.value;
         if (isAdmin()) {
-          try {
-            const sheetRes = await apiCall("listDailySheets", { month: state.month, company: state.dailyCompany });
-            state.dailySheets = sheetRes.days || [];
-            renderCurrentView();
-          } catch (err) { toast(err.message); }
+          $("dailySheetsBody").replaceChildren();
+          await loadCurrentView();
         }
       };
     }

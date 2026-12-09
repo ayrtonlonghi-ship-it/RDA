@@ -1,7 +1,7 @@
 const decoder = new TextDecoder();
 const relationshipsNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const monthlyColumns = ['C','D','E','F','G','H'];
-const monthlyUnits = [...companies,'EM'];
+const reportUnits = companies;
 const reportRows = metricIds.filter(id => /^r\d+$/.test(id) || id === 'r114kg')
   .map(id => [Number.parseInt(id.slice(1),10),id]);
 reportRows.push([117,'r114un']);
@@ -24,7 +24,6 @@ function reportCells(date, columns, daily, monthlyTotal=false) {
     ['B114','Quantidade de outros entorpecentes (kg)'],
     ['B117','Quantidade de outros entorpecentes (unidades)']
   ]);
-  if (!daily) cells.set('G1','PTT');
   const first = 'C', last = daily ? 'D' : 'H', total = daily ? 'E' : 'I';
   for (const [row] of reportRows) {
     let sum = 0;
@@ -35,6 +34,51 @@ function reportCells(date, columns, daily, monthlyTotal=false) {
       cells.set(col+row,monthlyTotal ? {value,formula:"SUM('01:31'!"+col+row+')'} : value);
     }
     cells.set(total+row,{value:round(sum),formula:'SUM('+first+row+':'+last+row+')'});
+  }
+  return cells;
+}
+
+function dailyTotals(items) {
+  const rda = [];
+  const operations = [];
+  for (const item of items) {
+    if (item.operation !== 'RDA') {
+      operations.push(item);
+    } else if (item.routingVersion === 1 && reportOperation(item) !== 'RDA') {
+      const values = Object.entries(item.values || {});
+      rda.push({...item,values:Object.fromEntries(values.filter(([id]) => !publicOperationIds.has(id)))});
+      operations.push({...item,values:Object.fromEntries(values.filter(([id]) => publicOperationIds.has(id)))});
+    } else rda.push(item);
+  }
+  return [aggregate(rda),aggregate(operations)];
+}
+
+function battalionReportCells(period,groups) {
+  const cells = new Map([
+    ['B1','DATA: '+period.split('-').reverse().join('/')],
+    ['B114','Quantidade de outros entorpecentes (kg)'],
+    ['B117','Quantidade de outros entorpecentes (unidades)']
+  ]);
+  const units = groups.map(dailyTotals);
+  for (const [row] of reportRows) {
+    const inputs = [[],[]];
+    const sums = [0,0];
+    for (const [index,maps] of units.entries()) {
+      const addresses = maps.map((values,part) => {
+        const address = column(2+3*index+part)+row;
+        const value = round(values.get(row) || 0);
+        sums[part] += value;
+        inputs[part].push(address);
+        cells.set(address,value);
+        return address;
+      });
+      cells.set(column(4+3*index)+row,{value:round(addresses.reduce((sum,cell)=>sum+cells.get(cell),0)),
+        formula:'SUM('+addresses.join(':')+')'});
+    }
+    for (const [part,addresses] of inputs.entries()) {
+      cells.set(column(20+part)+row,{value:round(sums[part]),formula:'SUM('+addresses.join(',')+')'});
+    }
+    cells.set('W'+row,{value:round(sums[0]+sums[1]),formula:'SUM(U'+row+':V'+row+')'});
   }
   return cells;
 }
@@ -53,14 +97,14 @@ function patchCells(source,cells) {
   });
   for (const [address,value] of pending) {
     const row = /\d+$/.exec(address)[0];
-    const end = new RegExp('(<row r="'+row+'"[^>]*>)([\\s\\S]*?)(</row>)');
+    const end = new RegExp('<row r="'+row+'"([^>]*?)(?:/>|>([\\s\\S]*?)</row>)');
     if (!end.test(updated)) throw new Error('Linha ausente no modelo: '+row);
-    updated = updated.replace(end,(_all,start,content,close) => {
+    updated = updated.replace(end,(_all,attrs,content='') => {
       const col = address.slice(0,-row.length);
       const next = Array.from(content.matchAll(/<c r="([A-Z]+)\d+"/g))
         .find(match => match[1].length > col.length || (match[1].length === col.length && match[1] > col));
       const index = next?.index ?? content.length;
-      return start+content.slice(0,index)+cellXml(address,'',value)+content.slice(index)+close;
+      return '<row r="'+row+'"'+attrs+'>'+content.slice(0,index)+cellXml(address,'',value)+content.slice(index)+'</row>';
     });
   }
   return updated;
@@ -95,47 +139,44 @@ async function fillTemplate(period,company,items,model) {
     return wrappedStyles.get(original);
   };
   if (company) {
-    const rda = [];
-    const operations = [];
-    for (const item of items) {
-      if (item.operation !== 'RDA') {
-        operations.push(item);
-      } else if (item.routingVersion === 1 && reportOperation(item) !== 'RDA') {
-        const values = Object.entries(item.values || {});
-        rda.push({...item,values:Object.fromEntries(values.filter(([id]) => !publicOperationIds.has(id)))});
-        operations.push({...item,values:Object.fromEntries(values.filter(([id]) => publicOperationIds.has(id)))});
-      } else rda.push(item);
-    }
-    const report = reportCells(period,[aggregate(rda),aggregate(operations)],true);
-    const {rows:bo,overflow} = policeReportLines(company,items);
-    policeOverflow = overflow;
+    const battalion = company === 'ALL' || company === 'EM';
+    const groups = battalion ? reportUnits.map(unit => items.filter(item => item.company === unit)) : [items];
+    const sections = battalion ? reportUnits.map((unit,i) => policeReportLines(unit,groups[i])) : [policeReportLines(company,items)];
+    const report = battalion ? battalionReportCells(period,groups) : reportCells(period,dailyTotals(items),true);
+    const bo = new Map(sections.flatMap(section => [...section.rows]));
+    policeOverflow = sections.some(section => section.overflow);
     await update(sheetName(1),source => bo.size ? patchPoliceReports(source,bo,report,wrapStyle) : patchCells(source,report));
     for (const [index,[operation,total,ids]] of operationSheets.entries()) {
       const selected = items.filter(item => reportOperation(item) === operation &&
         (item.operation !== 'RDA' || item.routingVersion === 1));
-      if (selected.length) await update(sheetName(index+2),source => patchCells(source,operationCells(operation,total,ids,selected)));
+      if (selected.length) {
+        const cells = battalion ? battalionOperationCells(operation,total,ids,reportUnits.map(unit =>
+          selected.filter(item => item.company === unit))) : operationCells(operation,total,ids,selected);
+        cells.set('B1','DATA: '+period.split('-').reverse().join('/'));
+        await update(sheetName(index+2),source => patchCells(source,cells));
+      }
     }
   } else {
     const [year,month] = period.split('-').map(Number);
     const days = new Date(Date.UTC(year,month,0)).getUTCDate();
     const index = new Map();
     for (const item of items) {
-      if (!monthlyUnits.includes(item.company)) throw new Error('Companhia sem coluna no modelo mensal: '+item.company);
+      if (!reportUnits.includes(item.company)) throw new Error('Companhia sem coluna no modelo mensal: '+item.company);
       const group = index.get(item.date+'|'+item.company) || [];
       group.push(item);
       index.set(item.date+'|'+item.company,group);
     }
     for (let day=1;day<=31;day++) {
       const date = period+'-'+String(day).padStart(2,'0');
-      const groups = monthlyUnits.map(unit => index.get(date+'|'+unit) || []);
+      const groups = reportUnits.map(unit => index.get(date+'|'+unit) || []);
       const totals = groups.map(aggregate);
       const report = reportCells(day <= days ? date : null,totals,false);
-      const sections = monthlyUnits.map((unit,i) => policeReportLines(unit,groups[i]));
+      const sections = reportUnits.map((unit,i) => policeReportLines(unit,groups[i]));
       const bo = new Map(sections.flatMap(section => [...section.rows]));
       policeOverflow ||= sections.some(section => section.overflow);
       await update(sheetName(day+1),source => bo.size ? patchPoliceReports(source,bo,report,wrapStyle) : patchCells(source,report));
     }
-    const totals = monthlyUnits.map(unit => aggregate(items.filter(item => item.company === unit)));
+    const totals = reportUnits.map(unit => aggregate(items.filter(item => item.company === unit)));
     await update(sheetName(33),source => patchCells(source,reportCells(period,totals,false,true)));
   }
   if (wrappedStyles.size) {
@@ -156,8 +197,10 @@ async function fillTemplate(period,company,items,model) {
   }
   async function addSheet(name,id,relation,chunks) {
     const part = sheetName(id);
-    await update('xl/workbook.xml',source => source.replace('</sheets>',
-      '<sheet name="'+name+'" sheetId="'+id+'" r:id="'+relation+'"/></sheets>'));
+    await update('xl/workbook.xml',source => {
+      const nextId = 1+Math.max(...[...source.matchAll(/\bsheetId="(\d+)"/g)].map(match => Number(match[1])));
+      return source.replace('</sheets>','<sheet name="'+name+'" sheetId="'+nextId+'" r:id="'+relation+'"/></sheets>');
+    });
     await update('xl/_rels/workbook.xml.rels',source => source.replace('</Relationships>',
       '<Relationship Id="'+relation+'" Type="'+relationshipsNS+'/worksheet" Target="worksheets/sheet'+id+'.xml"/></Relationships>'));
     await update('[Content_Types].xml',source => source.replace('</Types>',

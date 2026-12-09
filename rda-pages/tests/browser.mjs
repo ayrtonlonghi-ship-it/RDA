@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {mkdir,readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
@@ -89,6 +89,22 @@ try {
       }
       await page.locator('[data-view="lancamentos"]').click();
       await page.locator('#lcPageLabel').getByText('Página 1').waitFor();
+      if (width === 1366) {
+        const origin = new URL(url).origin;
+        const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+        const saved = await page.request.post(origin+'/api',{headers:{Origin:origin},data:{
+          action:'submitLaunch',requestKey:randomUUID(),
+          registro:{company:'EM',date,operation:'RDA',team:'ADM',shift:'Matutino',values:{r51:1}}
+        }});
+        assert.equal(saved.status(),200);
+        const {launch} = await saved.json();
+        await page.locator('#lcFilterCompany').selectOption('EM');
+        const details = page.locator(`#lcTableBody [data-detail-id="${launch.id}"]`);
+        await details.waitFor();
+        await details.click();
+        await page.locator('#detailModal').waitFor();
+        await page.locator('#detailModal [data-close-modal]').click();
+      }
       if (width === 390 && !await page.locator('[data-view="policiais"]').isVisible()) await page.locator('#mobileMenuBtn').click();
       await page.locator('[data-view="policiais"]').click();
       await page.locator('#btnOpenOfficerImport').click();
@@ -165,6 +181,10 @@ try {
       await page.screenshot({path:'test-results/painel-'+width+'.png'});
       if (width === 1366) {
         await page.locator('[data-view="planilhas"]').click();
+        await page.locator('#selDailyCompany').selectOption('ALL');
+        const daily = page.waitForEvent('download',{timeout:20000});
+        await page.locator('#dailySheetsBody [data-download-day]').first().click();
+        assert.match((await daily).suggestedFilename(),/^RDA_DIARIO_BTL_/);
         const downloaded = page.waitForEvent('download',{timeout:20000});
         await page.locator('#btnDownloadMonthly').click();
         const file = await downloaded;

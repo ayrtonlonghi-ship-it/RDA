@@ -28,8 +28,10 @@ const reportOperation = item => item.operation === 'RDA' ? (/^(DEJEM|DELEGADA)\b
 const reportValue = (item,id) => item.operation === 'RDA' && item.routingVersion === 1 && !publicOperationIds.has(id) ? 0 : metricValue(item,id);
 const joined = values => [...new Set(values.filter(Boolean))].join('\n').slice(0,32767);
 
-function operationCells(operation,total,ids,items) {
-  const addresses = Array.from({length:total.charCodeAt(0)-67},(_,i) => String.fromCharCode(67+i));
+function operationCells(operation,total,ids,items,start=2) {
+  const slots = total.charCodeAt(0)-67;
+  const addresses = Array.from({length:slots},(_,i) => column(start+i));
+  const totalColumn = column(start+slots);
   const buckets = addresses.map(() => []);
   const byShift = operation === 'DEJEM' || operation === 'DELEGADA';
   for (const [index,item] of items.entries()) {
@@ -56,7 +58,20 @@ function operationCells(operation,total,ids,items) {
   for (const [offset,id] of ids.entries()) {
     const row = offset+6;
     const value = round(items.reduce((sum,item) => sum+reportValue(item,id),0));
-    cells.set(total+row,{value,formula:'SUM(C'+row+':'+addresses.at(-1)+row+')',retainFormula:true});
+    cells.set(totalColumn+row,{value,formula:'SUM('+addresses[0]+row+':'+addresses.at(-1)+row+')',retainFormula:true});
+  }
+  return cells;
+}
+
+function battalionOperationCells(operation,total,ids,groups) {
+  const width = total.charCodeAt(0)-66;
+  const cells = new Map(groups.flatMap((group,index) => [...operationCells(operation,total,ids,group,2+index*width)]));
+  const grandTotal = column(2+groups.length*width);
+  for (const [index,id] of ids.entries()) {
+    const row = index+6;
+    const totals = groups.map((_,unit) => column(1+(unit+1)*width)+row);
+    const value = round(groups.flat().reduce((sum,item) => sum+reportValue(item,id),0));
+    cells.set(grandTotal+row,{value,formula:'SUM('+totals.join(',')+')'});
   }
   return cells;
 }
@@ -94,7 +109,7 @@ function policeReportLines(company,items) {
 
 function patchPoliceReports(source,rows,cells,wrapStyle) {
   for (const [row,{text}] of rows) cells.set('B'+row,text);
-  return patchCells(source,cells).replace(/<row r="(\d+)"([^>]*)>([\s\S]*?)<\/row>/g,(original,r,attrs,content) => {
+  return patchCells(source,cells).replace(/<row r="(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g,(original,r,attrs,content='') => {
     const entry = rows.get(Number(r));
     if (!entry) return original;
     const styled = content.replace(new RegExp('<c r="B'+r+'"([^>]*)>'),(_,cellAttrs) => {

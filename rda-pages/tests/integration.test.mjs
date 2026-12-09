@@ -160,6 +160,14 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await unauth('publicFindDejemDelegada',{...pub,correctionCode:code},404);
 
   const daily = await a('exportDayXlsx',{date,company:'2ª Cia'});
+  assert.ok((await a('listCompanies')).companies.some(unit=>unit.nome==='EM'));
+  const em = await a('submitLaunch',{registro:{...base,company:'EM',values:{r51:7}},requestKey:randomUUID()});
+  await a('submitLaunch',{registro:{...base,company:'EM',operation:'MECS',location:'Local fictício EM',area:'Área fictícia',
+    startTime:'08:00',endTime:'12:00',values:{r51:9,op_quantidade:1}},requestKey:randomUUID()});
+  assert.equal((await a('listLaunches',{month,company:'EM'})).total,2);
+  assert.equal((await a('listDailySheets',{month,company:'ALL'})).days[0].totalCount,5);
+  assert.equal((await a('listLaunches',{month,company:'EM',activity:'RDA'})).launches[0].id,em.launch.id);
+  assert.match((await a('exportDayCsv',{date,company:'EM'})).csv, /"EM"/);
   const monthly = await a('exportMonthlyXlsx',{month});
   const csv = await a('exportDayCsv',{date,company:'2ª Cia'});
   assert.match(csv.csv,/'=Fórmula de teste/u);
@@ -167,6 +175,10 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/diaria.xlsx',Buffer.from(daily.base64,'base64'));
   await writeFile('test-results/mensal.xlsx',Buffer.from(monthly.base64,'base64'));
+  for (const [company,tag] of [['ALL','btl'],['EM','em'],['1ª Cia','1cia'],['3ª Cia','3cia'],['4ª Cia','4cia'],['PTT','ctt']]) {
+    const result = await a('exportDayXlsx',{date,company});
+    await writeFile(`test-results/diaria-${tag}.xlsx`,Buffer.from(result.base64,'base64'));
+  }
   const crowdedBo = Array.from({length:12},(_,i) => ({...base,bo:Array.from({length:50},(_,n) =>
     ({nature:'L12',ticket:'OCORRÊNCIA-'+(50*i+n)}))}));
   const dailyModel = (await readFile('templates/RDA_MODELO_2CIA.xlsx')).toString('base64');

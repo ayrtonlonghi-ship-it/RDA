@@ -12,7 +12,7 @@ window.RDA_SCHEMA = (() => {
     "Subten PM", "1º Sgt PM", "2º Sgt PM", "3º Sgt PM", "Cb PM", "Sd PM"];
 
   // Companhias do batalhão
-  const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+  const COMPANHIAS = ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT", "EM"];
 
   // Equipes por companhia: TODAS as companhias usam a lista completa (v3.9).
   // Para dar uma lista diferente a uma companhia, troque o valor dela aqui.
@@ -21,7 +21,8 @@ window.RDA_SCHEMA = (() => {
     "2ª Cia": EQUIPES,
     "3ª Cia": EQUIPES,
     "4ª Cia": EQUIPES,
-    "PTT": EQUIPES
+    "PTT": EQUIPES,
+    "EM": EQUIPES
   };
   function equipesDaCompanhia(companhia) {
     return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;

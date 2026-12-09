@@ -11,9 +11,18 @@ try {
     $book = $excel.Workbooks.Open($absolute, 0, $true)
     try {
       $count = $book.Worksheets.Count
-      $value = if ($count -eq 25) { $book.Worksheets.Item(1).Range('E51').Value2 } else { $book.Worksheets.Item(33).Range('D51').Value2 }
-      if ($value -ne 11) { throw "Indicador divergente após abrir $path." }
-      Write-Output "Excel abriu $path com $count abas e total de 11 autuações."
+      $range = switch -Wildcard ([IO.Path]::GetFileName($path)) {
+        '*-btl.xlsx' { 'W51'; break }
+        '*-em.xlsx' { 'T51'; break }
+        'diaria.xlsx' { 'E51'; break }
+        'mensal.xlsx' { 'D51'; break }
+      }
+      $expected = switch ($range) { 'W51' {27} 'T51' {16} default {11} }
+      $sheet = if ($count -eq 34) { 'Total' } else { 'RDA' }
+      if ($range -and ($book.Worksheets.Item($sheet).Range($range).Value2 -ne $expected)) {
+        throw "Indicador divergente após abrir $path."
+      }
+      Write-Output "Excel abriu $path com $count abas."
     } finally { $book.Close($false) }
   }
 } finally {

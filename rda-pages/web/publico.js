@@ -62,7 +62,7 @@
   });
 
   const COMPANHIAS = (SCHEMA.COMPANHIAS && SCHEMA.COMPANHIAS.length)
-    ? SCHEMA.COMPANHIAS : ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT"];
+    ? SCHEMA.COMPANHIAS : ["1ª Cia", "2ª Cia", "3ª Cia", "4ª Cia", "PTT", "EM"];
 
   const st = {
     atividade: "",

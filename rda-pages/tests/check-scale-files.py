@@ -7,7 +7,7 @@ base = Path('test-results')
 with ZipFile(base / 'escala-15000.xlsx') as book:
     assert book.testzip() is None
     workbook = ET.fromstring(book.read('xl/workbook.xml'))
-    assert len(workbook.find('{*}sheets')) == 43
+    assert len(workbook.find('{*}sheets')) == 34
     assert list(workbook.find('{*}sheets'))[-1].get('name') == 'Lançamentos'
 
     def value(sheet, cell):
@@ -29,4 +29,4 @@ with ZipFile(base / 'escala-15000.xlsx') as book:
 with (base / 'escala-15000.csv').open(encoding='utf-8-sig', newline='') as source:
     assert sum(1 for _ in csv.reader(source, delimiter=';')) == 15001
 
-print('XLSX e CSV de escala validados. 43 abas, 15.000 lançamentos e 45.000 autuações.')
+print('XLSX e CSV de escala validados. 34 abas, 15.000 lançamentos e 45.000 autuações.')
