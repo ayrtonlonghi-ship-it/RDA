@@ -59,7 +59,7 @@ async function login(db,p,request,env,headers) {
   const row = RE.test(re) ? await db.prepare('SELECT * FROM officers WHERE re=?').bind(re).first() : null;
   const password = row?.initial_re_password ? normalizeRe(p.password) : p.password;
   const verified = await matchesPassword(password,row?.password_hash);
-  if (!verified || !row.active || (row.password_expires && row.password_expires <= now)) {
+  if (!verified || !row.active || (!row.initial_re_password && row.password_expires && row.password_expires <= now)) {
     throw new ApiFault('RE ou senha inválidos. Se necessário, procure a administração.',401,'invalid_login');
   }
   if (row.initial_re_password && row.role !== USER) {
@@ -175,15 +175,14 @@ async function importOfficers(db,p,actor) {
     throw new ApiFault('A lista contém REs ou cadastros repetidos.');
   }
   const now = new Date().toISOString();
-  const expires = Date.now()+TEMP_TIME;
   const statements = await Promise.all(records.map(async person => {
     const hash = await passwordHash(person.re);
     return [
       db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,
-        password_expires,created_at,updated_at,recovery_email,phone,initial_re_password)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT DO NOTHING RETURNING id`)
+        created_at,updated_at,recovery_email,phone,initial_re_password)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT DO NOTHING RETURNING id`)
         .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,person.role,
-          hash,expires,now,now,person.email,person.phone ?? ''),
+          hash,now,now,person.email,person.phone ?? ''),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.import',id
         FROM officers WHERE id=? AND password_hash=?`).bind(actor,person.id,hash)
     ];

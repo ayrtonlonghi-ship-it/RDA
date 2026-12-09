@@ -105,6 +105,9 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   assert.deepEqual((await admin('importOfficers',{officers:[{...batch[0],id:randomUUID(),re:'900989-0'}],confirmEmails:true},200)).body.issued,[]);
   const imported = client();
   const {re: importedRe} = batch[0];
+  assert.equal((await db.prepare('SELECT password_expires FROM officers WHERE id=?').bind(batch[0].id).first()).password_expires,null);
+  const expired = Date.now()-1000;
+  await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(expired,batch[0].id).run();
   await imported('login',{re:importedRe,password:temporary},401);
   const firstAccess = (await imported('login',{re:importedRe,password:importedRe},200)).body.user;
   assert.equal(firstAccess.mustChangePassword,true);
@@ -126,6 +129,11 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   await officer('saveOfficer',{...batch[1],role:'Administrador'},403);
   await admin('saveOfficer',{...batch[1],role:'Administrador'},409);
   await admin('adminResetPassword',{id:batch[1].id,newPassword:temporary},200);
+  const expiry = (await db.prepare('SELECT password_expires FROM officers WHERE id=?').bind(batch[1].id).first()).password_expires;
+  assert.ok(expiry>Date.now());
+  await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(expired,batch[1].id).run();
+  await client()('login',{re:batch[1].re,password:temporary},401);
+  await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(expiry,batch[1].id).run();
   await admin('saveOfficer',{...batch[1],role:'Administrador'},200);
   const otherAdmin = client();
   assert.equal((await otherAdmin('login',{re:batch[1].re,password:temporary},200)).body.user.role,'Administrador');
