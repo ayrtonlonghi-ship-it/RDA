@@ -62,9 +62,8 @@ async function login(db,p,request,env,headers) {
   if (!verified || !row.active || (row.password_expires && row.password_expires <= now)) {
     throw new ApiFault('RE ou senha inválidos. Se necessário, procure a administração.',401,'invalid_login');
   }
-  if (row.initial_re_password) {
-    if (!recoveryConfigured(env)) throw new ApiFault('A confirmação por e-mail está indisponível. Tente novamente mais tarde.',503);
-    return ok({firstAccess:true,re:row.re});
+  if (row.initial_re_password && row.role !== USER) {
+    throw new ApiFault('Use Esqueci minha senha para definir a senha deste cadastro.',403);
   }
   const token = randomSecret();
   const tokenHash = await hashToken(token);
@@ -231,13 +230,16 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (action === 'changePassword') {
-    if (row.initial_re_password) throw new ApiFault('Confirme seu e-mail para concluir o primeiro acesso.',403);
     if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
-    if (!(await matchesPassword(p.currentPassword,row.password_hash))) throw new ApiFault('Senha atual inválida.');
-    if (p.newPassword === p.currentPassword) throw new ApiFault('Escolha uma senha diferente da anterior.');
+    const currentPassword = row.initial_re_password ? normalizeRe(p.currentPassword) : p.currentPassword;
+    if (!(await matchesPassword(currentPassword,row.password_hash))) throw new ApiFault('Senha atual inválida.');
+    if (row.initial_re_password && normalizeRe(p.newPassword) === user.re) {
+      throw new ApiFault('Escolha uma senha diferente do seu RE.');
+    }
+    if (p.newPassword === currentPassword) throw new ApiFault('Escolha uma senha diferente da anterior.');
     const newHash = await passwordHash(p.newPassword);
     const [result] = await db.batch([
-      db.prepare(`UPDATE officers SET password_hash=?,must_change_password=0,password_expires=NULL,updated_at=?
+      db.prepare(`UPDATE officers SET password_hash=?,must_change_password=0,password_expires=NULL,updated_at=?,initial_re_password=0
         WHERE id=? AND password_hash=? AND active=1`).bind(newHash,now,user.id,row.password_hash),
       db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND token_hash<>? AND revoked_at IS NULL
         AND EXISTS(SELECT 1 FROM officers WHERE id=? AND password_hash=?)`).bind(Date.now(),user.id,token,user.id,newHash),
@@ -270,6 +272,9 @@ async function officerAction(db,p,auth,headers) {
     if ((!user.isOwner && (target?.role === ADMIN || person.role === ADMIN)) ||
         (target?.is_owner && (person.re !== target.re || person.role !== ADMIN))) {
       throw new ApiFault('Somente o proprietário pode gerenciar administradores.',403,'protected_owner');
+    }
+    if (target?.initial_re_password && person.role === ADMIN) {
+      throw new ApiFault('O policial precisa trocar a senha inicial antes de receber acesso de administrador.',409);
     }
     if (!id) {
       if (!validPassword(p.password)) throw new ApiFault(passwordRule);

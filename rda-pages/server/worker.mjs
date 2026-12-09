@@ -38,7 +38,7 @@ async function api(p, db, request, env, headers, ctx) {
   const auth = await authenticate(db,request);
   const {user} = auth;
   if (action === 'me') return ok({user});
-  if (user.mustChangePassword && !['logout','changePassword'].includes(action)) {
+  if ((user.mustChangePassword || user.firstAccessPending) && !['logout','changePassword'].includes(action)) {
     throw new ApiFault('Altere sua senha temporária para acessar o sistema.',403,'password_change_required');
   }
   if (adminOnly.has(action) && user.role !== ADMIN) throw new ApiFault('Acesso restrito à administração.',403,'forbidden');

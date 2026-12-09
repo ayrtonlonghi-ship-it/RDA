@@ -106,17 +106,16 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   const imported = client();
   const {re: importedRe} = batch[0];
   await imported('login',{re:importedRe,password:temporary},401);
-  assert.deepEqual((await imported('login',{re:importedRe,password:importedRe},200)).body,
-    {ok:true,firstAccess:true,re:importedRe});
-  await imported('me',{},401);
-  await imported('requestPasswordReset',{re:importedRe},200);
-  for (let i=0; mailbox.length<2 && i<25; i++) await setTimeout(100);
-  assert.equal(mailbox[1].to,batch[0].email);
-  const firstCode = /senha do RDA é ([A-F0-9]{10})/.exec(mailbox[1].body)?.[1];
-  const firstReset = {re:importedRe,code:firstCode,newPassword,confirmPassword:newPassword};
-  await imported('confirmPasswordReset',{...firstReset,newPassword:importedRe,confirmPassword:importedRe},400);
-  await imported('confirmPasswordReset',firstReset,200);
-  await imported('login',{re:importedRe,password:importedRe},401);
+  const firstAccess = (await imported('login',{re:importedRe,password:importedRe},200)).body.user;
+  assert.equal(firstAccess.mustChangePassword,true);
+  assert.equal(firstAccess.firstAccessPending,true);
+  await imported('listLaunches',{month:'2026-12'},403);
+  await imported('changePassword',{currentPassword:importedRe,newPassword:importedRe.replace('-','')},400);
+  await imported('changePassword',{currentPassword:importedRe,newPassword},200);
+  assert.equal((await imported('me',{},200)).body.user.firstAccessPending,false);
+  await imported('listLaunches',{month:'2026-12'},200);
+  await client()('login',{re:importedRe,password:importedRe},401);
+  assert.equal(mailbox.length,1);
   const importedUser = (await imported('login',{re:importedRe,password:newPassword},200)).body.user;
   assert.equal(importedUser.role,'Policial');
   assert.equal(importedUser.name,'POLICIAL FICTÍCIO 1');
@@ -125,8 +124,9 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   assert.equal(importedUser.phone,'5511900001234');
   assert.equal((await db.prepare('SELECT role FROM officers WHERE id=?').bind(batch[1].id).first()).role,'Policial');
   await officer('saveOfficer',{...batch[1],role:'Administrador'},403);
-  await admin('saveOfficer',{...batch[1],role:'Administrador'},200);
+  await admin('saveOfficer',{...batch[1],role:'Administrador'},409);
   await admin('adminResetPassword',{id:batch[1].id,newPassword:temporary},200);
+  await admin('saveOfficer',{...batch[1],role:'Administrador'},200);
   const otherAdmin = client();
   assert.equal((await otherAdmin('login',{re:batch[1].re,password:temporary},200)).body.user.role,'Administrador');
   await otherAdmin('changePassword',{currentPassword:temporary,newPassword},200);

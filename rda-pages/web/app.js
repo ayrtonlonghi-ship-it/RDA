@@ -1564,8 +1564,9 @@
     $("cpCurrent").value = "";
     $("cpNew").value = "";
     $("cpConfirm").value = "";
-    $("cpCurrentWrap").classList.remove("hidden");
-    $("cpCurrent").required = true;
+    const imported = forced && state.user?.firstAccessPending;
+    $("cpCurrentWrap").classList.toggle("hidden", Boolean(imported));
+    $("cpCurrent").required = !imported;
     $("cpCloseBtn").classList.toggle("hidden", !!forced);
     $("cpTitle").textContent = forced ? "Defina sua senha pessoal" : "Alterar minha senha";
     $("cpSub").textContent = forced
@@ -1810,12 +1811,6 @@
           password: $("loginPass").value
         }, { skipAuth: true });
         $("loginPass").value = "";
-        if (res.firstAccess) {
-          $("loginRe").value = res.re;
-          $("btnShowReset").click();
-          showAuthAlert("Primeiro acesso. Envie um código ao seu e-mail institucional para criar sua senha pessoal.", "info");
-          return;
-        }
         state.user = res.user;
         await enterApp();
       } catch (err) {
@@ -2286,11 +2281,12 @@
       }
       try {
         await apiCall("changePassword", {
-          currentPassword: $("cpCurrent").value,
+          currentPassword: state.user.firstAccessPending ? state.user.re : $("cpCurrent").value,
           newPassword: np
         });
         const first = state.user.mustChangePassword;
         state.user.mustChangePassword = false;
+        state.user.firstAccessPending = false;
         $("changePassModal").classList.add("hidden");
         toast("Senha atualizada com sucesso.");
         if (first) await enterApp();

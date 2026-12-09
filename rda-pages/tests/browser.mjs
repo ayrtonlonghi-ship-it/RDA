@@ -112,6 +112,23 @@ try {
       }
       await page.locator('#btnCloseOfficerImport').click();
       if (width === 1366) {
+        const firstLogin = await browser.newPage({viewport:{width,height}});
+        try {
+          await firstLogin.goto(url);
+          await firstLogin.locator('#loginRe').fill(importedRe);
+          await firstLogin.locator('#loginPass').fill(importedRe);
+          await firstLogin.locator('#btnLogin').click();
+          await firstLogin.locator('#changePassModal').waitFor();
+          assert.equal(await firstLogin.locator('#cpCurrentWrap').isVisible(),false);
+          assert.equal(await firstLogin.locator('#resetForm').isVisible(),false);
+          const personal = randomBytes(12).toString('hex');
+          await firstLogin.locator('#cpNew').fill(personal);
+          await firstLogin.locator('#cpConfirm').fill(personal);
+          await firstLogin.getByRole('button',{name:'Salvar nova senha'}).click();
+          await firstLogin.locator('#changePassModal').waitFor({state:'hidden'});
+        } finally {
+          await firstLogin.close();
+        }
         const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
         await imported.locator('a[href="https://wa.me/5511900000100"]').waitFor();
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
