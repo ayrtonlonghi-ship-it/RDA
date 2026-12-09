@@ -106,15 +106,9 @@ try {
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
             `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Administrador\n`)
         });
+        await page.locator('#officerImportConfirmEmails').check();
         await page.locator('#btnImportOfficers').click();
         await page.locator('#officerImportStatus').getByText(/2 cadastro\(s\) criado/).waitFor();
-        const waitingFile = page.waitForEvent('download');
-        await page.locator('#btnOfficerImportPasswords').click();
-        const passwordFile = await waitingFile;
-        const csv = await readFile(await passwordFile.path(),'utf8');
-        const passwords = [...csv.matchAll(/"([0-9a-f]{20})"\r?(?:\n|$)/g)].map(match=>match[1]);
-        assert.equal(passwords.length,2);
-        assert.notEqual(passwords[0],passwords[1]);
       }
       await page.locator('#btnCloseOfficerImport').click();
       if (width === 1366) {

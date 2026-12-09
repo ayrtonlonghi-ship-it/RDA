@@ -296,7 +296,7 @@
     const name = state.user.name || "Policial";
     $("userAvatar").textContent = name.trim().charAt(0).toUpperCase() || "P";
     $("userDisplayName").innerHTML = whatsappContact(state.user.phone,name);
-    $("userDisplaySub").textContent = `${state.user.re} · ${state.user.role}`;
+    $("userDisplaySub").textContent = `${state.user.re} · ${state.user.isOwner ? "Proprietário" : state.user.role}`;
     $("bannerUserName").innerHTML = `Você está lançando como ${whatsappContact(state.user.phone,name)}`;
     $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team}`;
   }
@@ -621,7 +621,7 @@
 
   function canDeleteLaunch(item) {
     if (!item || item.deleted) return false;
-    return isAdmin() || ownsLaunch(item);
+    return isAdmin() || (ownsLaunch(item) && Date.now() - Date.parse(item.createdAt) < 86400000);
   }
 
   function updateBulkDeleteUI(visibleList) {
@@ -1265,8 +1265,8 @@
     body += `<div class="ind-section-title">Resumo para WhatsApp</div><div class="pre-whatsapp">${esc(waText)}</div>`;
     $("detailBody").innerHTML = body;
 
-    const canEdit = !item.deleted && (isAdmin() || (ownsLaunch(item) && (Date.now() - new Date(item.createdAt).getTime()) < 24 * 3600 * 1000));
-    const canDelete = !item.deleted && (isAdmin() || ownsLaunch(item));
+    const canEdit = canDeleteLaunch(item);
+    const canDelete = canEdit;
 
     const actions = [
       `<button class="btn btn-secondary" type="button" id="mdlCopyWa">Copiar texto</button>`,
@@ -1335,7 +1335,7 @@
       <tr>
         <td>
           <div class="cell-main">${whatsappContact(o.phone,o.name)}</div>
-          <div class="cell-sub">${esc(o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
+          <div class="cell-sub">${esc(o.isOwner ? "Proprietário" : o.role)}${o.mustChangePassword ? " · Trocar senha no login" : ""}</div>
           ${o.rank ? `<div class="cell-sub">${esc(o.rank)}</div>` : ""}
         </td>
         <td>${esc(o.re)}</td>
@@ -1351,15 +1351,15 @@
           <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Pendente" : "Inativo"}</span>
         </td>
         <td>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          ${o.role !== "Administrador" || state.user.isOwner ? `<div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
             <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
             ${o.active && !o.recoveryEmailConfirmed && o.email ? `<button class="link-action" type="button" data-recovery-email="${esc(o.id)}">Confirmar e-mail</button>` : ''}
-            <button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
+            ${!o.isOwner ? `<button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
               ${o.active ? "Desativar" : o.pendingRegistration ? "Aprovar" : "Reativar"}
-            </button>
+            </button>` : ""}
             ${o.id !== state.user?.id ? `<button class="link-action danger" type="button" data-delete-officer="${esc(o.id)}">Excluir cadastro</button>` : ""}
-          </div>
+          </div>` : ""}
         </td>
       </tr>
     `).join("");
@@ -1374,7 +1374,9 @@
     $("ofRank").replaceChildren(...ranks.map(rank => new Option(rank || "Selecione",rank)));
     $("ofRank").value = officer?.rank || "";
     $("ofPhone").value = officer?.phone || "";
-    $("ofRe").disabled = $("ofCompany").disabled = $("ofTeam").disabled = $("ofRole").disabled = !isAdmin();
+    $("ofCompany").disabled = $("ofTeam").disabled = !isAdmin();
+    $("ofRe").disabled = !isAdmin() || Boolean(officer?.isOwner);
+    $("ofRole").disabled = !state.user?.isOwner || Boolean(officer?.isOwner);
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
     $("ofTeam").value = officer ? officer.team : "ADM";
@@ -1450,24 +1452,21 @@
       }
       if (unique.has(re)) throw new Error(`Registro ${index+1} com RE repetido no arquivo.`);
       unique.add(re);
-      const password = Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>byte.toString(16).padStart(2,"0")).join("");
       return {id:crypto.randomUUID(),name:row.nome.toUpperCase(),re,email:row.email.toLowerCase(),
-        company,team,rank,warName:row["nome de guerra"],phone,password};
+        company,team,rank,warName:row["nome de guerra"],phone};
     });
   }
 
   function bindOfficerImport() {
     const csv = $("officerCsv"), button = $("btnImportOfficers"), status = $("officerImportStatus");
-    const download = $("btnOfficerImportPasswords"), emails = $("officerImportConfirmEmails");
-    let imported = [], pending = [], ignored = [], saved = false, confirmed = false;
+    const emails = $("officerImportConfirmEmails");
+    let imported = 0, pending = [], ignored = [];
     const clear = () => {
-      imported = [];
+      imported = 0;
       pending = [];
       ignored = [];
-      saved = false;
       $("officerImportForm").reset();
       button.disabled = csv.disabled = emails.disabled = false;
-      download.classList.add("hidden");
       status.textContent = "";
     };
     $("btnOpenOfficerImport").onclick = () => {
@@ -1477,23 +1476,12 @@
     };
     $("btnCloseOfficerImport").onclick = () => {
       if (pending.length && button.disabled) return;
-      if (imported.length && !saved && !confirm("Fechar sem baixar as senhas provisórias? Elas só aparecem nesta importação.")) return;
       clear();
       $("officerImportModal").classList.add("hidden");
     };
     $("btnOfficerImportModel").onclick = () => triggerDownload(new Blob([
       "\uFEFF"+importOfficerHeaders.join(";")+"\r\n"
     ],{type:"text/csv;charset=utf-8"}),"modelo-policiais-rda.csv");
-    download.onclick = () => {
-      const header = ["nome","re","email","senha provisória"];
-      const rows = imported.map(({name,re,email,password})=>[name,re,email,password]);
-      const content = [header,...rows].map(row=>row.map(value=>{
-        const safe = /^[\s\x00]*[=+@-]/.test(value) ? "'"+value : value;
-        return '"'+safe.replaceAll('"','""')+'"';
-      }).join(";")).join("\r\n");
-      triggerDownload(new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}),"senhas-provisorias-rda.csv");
-      saved = true;
-    };
     $("officerImportForm").onsubmit = async event => {
       event.preventDefault();
       button.disabled = true;
@@ -1502,21 +1490,19 @@
         if (!pending.length) {
           if (csv.files[0].size > 262144) throw new Error("O CSV deve ter até 256 KB.");
           pending = readOfficerCsv(await csv.files[0].text());
-          confirmed = emails.checked;
           csv.disabled = emails.disabled = true;
         }
         while (pending.length) {
           const batch = pending.slice(0,15);
-          status.textContent = `Processando. ${imported.length} cadastrados e ${ignored.length} ignorados até agora.`;
-          const {issued} = await apiCall("importOfficers",{officers:batch,confirmEmails:confirmed});
+          status.textContent = `Processando. ${imported} cadastrados e ${ignored.length} ignorados até agora.`;
+          const {issued} = await apiCall("importOfficers",{officers:batch,confirmEmails:emails.checked});
           const added = new Set(issued);
-          imported.push(...batch.filter(person=>added.has(person.id)));
+          imported += added.size;
           ignored.push(...batch.filter(person=>!added.has(person.id)).map(person=>person.re));
           pending.splice(0,batch.length);
-          if (imported.length) download.classList.remove("hidden");
         }
         complete = true;
-        status.textContent = `${imported.length} cadastro(s) criado(s). ${ignored.length} registro(s) ignorado(s) por RE ou e-mail já utilizado.`+
+        status.textContent = `${imported} cadastro(s) criado(s). ${ignored.length} registro(s) ignorado(s) por RE ou e-mail já utilizado.`+
           (ignored.length ? " REs ignorados: "+ignored.join(", ")+".":"");
         await refreshAllData();
       } catch (error) {
@@ -1823,8 +1809,14 @@
           re: $("loginRe").value.trim(),
           password: $("loginPass").value
         }, { skipAuth: true });
-        state.user = res.user;
         $("loginPass").value = "";
+        if (res.firstAccess) {
+          $("loginRe").value = res.re;
+          $("btnShowReset").click();
+          showAuthAlert("Primeiro acesso. Envie um código ao seu e-mail institucional para criar sua senha pessoal.", "info");
+          return;
+        }
+        state.user = res.user;
         await enterApp();
       } catch (err) {
         showAuthAlert(err.message, "error");

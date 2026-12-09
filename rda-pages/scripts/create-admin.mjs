@@ -17,8 +17,8 @@ const [officer,registration,fullName,contact,hash,created,updated] = values;
 const dir = 'private/'+scope;
 await mkdir(dir,{recursive:true,mode:0o700});
 await writeFile(dir+'/admin.json',JSON.stringify({re,password,expiresAt:new Date(expires).toISOString()},null,2),{flag:'wx',mode:0o600});
-await writeFile(dir+'/bootstrap.sql',`INSERT INTO officers(id,re,name,email,company,team,role,password_hash,password_expires,created_at,updated_at)
-SELECT ${officer},${registration},${fullName},${contact},'2ª Cia','ADM','Administrador',${hash},${expires},${created},${updated}
+await writeFile(dir+'/bootstrap.sql',`INSERT INTO officers(id,re,name,email,company,team,role,password_hash,password_expires,created_at,updated_at,is_owner)
+SELECT ${officer},${registration},${fullName},${contact},'2ª Cia','ADM','Administrador',${hash},${expires},${created},${updated},1
 WHERE NOT EXISTS (SELECT 1 FROM officers);
 INSERT INTO audit_logs(actor_id,action,subject_id)
 SELECT id,'officer.bootstrap',id FROM officers WHERE id=${officer};

@@ -62,8 +62,7 @@ function detailColumns(items) {
   return [...ids];
 }
 
-function* detailRows(items) {
-  const ids = detailColumns(items);
+function* detailRows(items, ids = detailColumns(items)) {
   yield [...Object.values(fields),...ids.map(labelFor),'BO/BOPM'];
   for (const item of items) {
     yield [

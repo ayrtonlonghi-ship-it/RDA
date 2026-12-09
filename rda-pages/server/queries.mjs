@@ -10,7 +10,7 @@ function monthFilter(p,user) {
   for (const key of ['company','team','date','activity']) {
     const value = trim(p[key]);
     if (!value || value === 'ALL') continue;
-    if (key === 'activity') test('(operation=? OR effective_operation=?)',value,value);
+    if (key === 'activity') test('effective_operation=?',value);
     else if (key === 'date') {
       if (!validDate(value)) throw new ApiFault('Data de filtro inválida.');
       test('day=?',value);

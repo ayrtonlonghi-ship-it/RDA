@@ -48,7 +48,7 @@ async function queueRecoveryMail(db, request, env, re) {
 async function requestPasswordRecovery(db,p,request,env,ctx) {
   if (!recoveryConfigured(env)) throw new ApiFault('A recuperação por e-mail está indisponível. Tente novamente mais tarde.',503);
   const re = normalizeRe(p.re);
-  await limit(db,request,env,'recovery-request-ip',20,15);
+  await limit(db,request,env,'recovery-request-ip',120,15);
   if (RE.test(re)) {
     await limit(db,request,env,'recovery-request-re',3,30,re);
     ctx.waitUntil(queueRecoveryMail(db,request,env,re).catch(() => {
@@ -62,10 +62,11 @@ async function confirmPasswordRecovery(db,p,request,env) {
   if (!recoveryConfigured(env)) throw new ApiFault('A recuperação por e-mail está indisponível. Tente novamente mais tarde.',503);
   const re = normalizeRe(p.re);
   const code = trim(p.code,10).toUpperCase();
-  await limit(db,request,env,'recovery-confirm-ip',30,15);
+  await limit(db,request,env,'recovery-confirm-ip',120,15);
   await limit(db,request,env,'recovery-confirm-re',8,15,RE.test(re) ? re : 'invalid');
   if (!/^[a-fA-F0-9]{10}$/.test(String(p.code ?? '').trim()) || !RE.test(re)) throw new ApiFault(invalidRecoveryCode);
   if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
+  if (normalizeRe(p.newPassword) === re) throw new ApiFault('Escolha uma senha diferente do seu RE.');
   if (p.newPassword !== p.confirmPassword) throw new ApiFault('As senhas não conferem.');
   const officer = await db.prepare('SELECT id FROM officers WHERE re=? AND active=1').bind(re).first();
   const now = Date.now();
@@ -74,7 +75,7 @@ async function confirmPasswordRecovery(db,p,request,env) {
     .bind(officer.id,codeHash,now).first()) throw new ApiFault(invalidRecoveryCode);
   const hash = await passwordHash(p.newPassword);
   const [result] = await db.batch([
-    db.prepare(`UPDATE officers SET password_hash=?,must_change_password=0,password_expires=NULL,updated_at=?
+    db.prepare(`UPDATE officers SET password_hash=?,must_change_password=0,password_expires=NULL,updated_at=?,initial_re_password=0
       WHERE id=? AND re=? AND active=1 AND recovery_email=email AND EXISTS(
         SELECT 1 FROM password_recovery WHERE officer_id=officers.id AND code_hash=? AND expires_at>?
       ) RETURNING id`)

@@ -1,1 +1,1 @@
-{"private":true,"type":"module","scripts":{"build":"node build.mjs","dev":"wrangler pages dev --ip 127.0.0.1 --port 8791","test":"node tests/run.mjs"},"devDependencies":{"miniflare":"5.20261203.0-beta","playwright-core":"1.65.2","wrangler":"4.171.1"}}
+{"private":true,"type":"module","scripts":{"build":"npm --prefix rda-pages run build --","dev":"npm --prefix rda-pages run dev --","test":"npm --prefix rda-pages test --"},"devDependencies":{"miniflare":"5.20261203.0-beta","playwright-core":"1.65.2","wrangler":"4.171.1"}}

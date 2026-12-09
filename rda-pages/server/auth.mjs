@@ -9,12 +9,13 @@ const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
 const authCookie = '__Host-rda-session';
 const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
 const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-const officerFields = 'id,re,name,war_name,rank,company,team,email,phone,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,registration_hash IS NOT NULL AS pending_registration';
+const officerFields = 'id,re,name,war_name,rank,company,team,email,phone,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,is_owner,initial_re_password,registration_hash IS NOT NULL AS pending_registration';
 
 function officerView(row) {
   return {
     id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
     team:row.team, email:row.email, phone:row.phone, role:row.role, active:Boolean(row.active),
+    isOwner:Boolean(row.is_owner), firstAccessPending:Boolean(row.initial_re_password),
     mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration),
     recoveryEmailConfirmed:Boolean(row.recovery_email), createdAt:row.created_at,
     updatedAt:row.updated_at, lastAccess:row.last_access
@@ -53,12 +54,17 @@ async function limit(db, request, env, scope, max, minutes, subject) {
 async function login(db,p,request,env,headers) {
   const re = normalizeRe(p.re);
   const now = Date.now();
-  await limit(db,request,env,'login-ip',30,15);
+  await limit(db,request,env,'login-ip',600,15);
   const loginFingerprint = await limit(db,request,env,'login-re',8,15,RE.test(re) ? re : 'invalid');
   const row = RE.test(re) ? await db.prepare('SELECT * FROM officers WHERE re=?').bind(re).first() : null;
-  const verified = await matchesPassword(p.password,row?.password_hash);
+  const password = row?.initial_re_password ? normalizeRe(p.password) : p.password;
+  const verified = await matchesPassword(password,row?.password_hash);
   if (!verified || !row.active || (row.password_expires && row.password_expires <= now)) {
     throw new ApiFault('RE ou senha inválidos. Se necessário, procure a administração.',401,'invalid_login');
+  }
+  if (row.initial_re_password) {
+    if (!recoveryConfigured(env)) throw new ApiFault('A confirmação por e-mail está indisponível. Tente novamente mais tarde.',503);
+    return ok({firstAccess:true,re:row.re});
   }
   const token = randomSecret();
   const tokenHash = await hashToken(token);
@@ -131,7 +137,7 @@ const revoke = (db,id,except='') => db.prepare('UPDATE sessions SET revoked_at=?
   .bind(Date.now(),id,except);
 
 async function registerOfficer(db,p,request,env) {
-  await limit(db,request,env,'register-ip',12,15);
+  await limit(db,request,env,'register-ip',120,15);
   const re = normalizeRe(p.re);
   if (!RE.test(re)) throw new ApiFault('Informe o RE com dígito.');
   await limit(db,request,env,'register-re',5,15,re);
@@ -152,13 +158,14 @@ async function registerOfficer(db,p,request,env) {
 }
 
 async function importOfficers(db,p,actor) {
+  if (p.confirmEmails !== true) throw new ApiFault('Confirme os e-mails institucionais antes de importar.');
   if (!Array.isArray(p.officers) || !p.officers.length || p.officers.length > 15) {
     throw new ApiFault('Importe de 1 a 15 cadastros por envio.');
   }
   const records = p.officers.map((entry,index) => {
     try {
-      if (!UUID.test(entry?.id ?? '') || !validPassword(entry.password)) throw new ApiFault('Credencial provisória inválida.');
-      return {...validOfficer({...entry,role:USER}),id:entry.id,password:entry.password};
+      if (!UUID.test(entry?.id ?? '')) throw new ApiFault('Identificador de cadastro inválido.');
+      return {...validOfficer({...entry,role:USER}),id:entry.id};
     } catch (cause) {
       if (cause instanceof ApiFault) throw new ApiFault(`Registro ${index+1}. ${cause.message}`);
       throw cause;
@@ -171,25 +178,25 @@ async function importOfficers(db,p,actor) {
   const now = new Date().toISOString();
   const expires = Date.now()+TEMP_TIME;
   const statements = await Promise.all(records.map(async person => {
-    const hash = await passwordHash(person.password);
+    const hash = await passwordHash(person.re);
     return [
       db.prepare(`INSERT INTO officers(id,re,name,war_name,rank,company,team,email,role,password_hash,
-        password_expires,created_at,updated_at,recovery_email,phone)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`)
+        password_expires,created_at,updated_at,recovery_email,phone,initial_re_password)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT DO NOTHING RETURNING id`)
         .bind(person.id,person.re,person.name,person.warName,person.rank,person.company,person.team,person.email,person.role,
-          hash,expires,now,now,p.confirmEmails === true ? person.email : null,person.phone ?? ''),
+          hash,expires,now,now,person.email,person.phone ?? ''),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.import',id
         FROM officers WHERE id=? AND password_hash=?`).bind(actor,person.id,hash)
     ];
   }));
   const result = await db.batch(statements.flat());
   const missing = records.filter((_,index)=>!result[2*index].results.length);
-  const retries = await Promise.all(missing.map(async person => {
-    const row = await db.prepare('SELECT password_hash FROM officers WHERE id=? AND re=? AND active=1 AND must_change_password=1')
-      .bind(person.id,person.re).first();
-    return row && await matchesPassword(person.password,row.password_hash) ? person.id : null;
-  }));
-  const issued = [...records.filter((_,index)=>result[2*index].results.length).map(person=>person.id),...retries.filter(Boolean)];
+  const retries = missing.length ? (await db.prepare(`SELECT id,re,email FROM officers
+    WHERE id IN (${missing.map(()=>'?').join(',')}) AND initial_re_password=1 AND active=1`)
+    .bind(...missing.map(person=>person.id)).all()).results.filter(row =>
+      missing.some(person=>person.id===row.id && person.re===row.re && person.email===row.email)).map(row=>row.id) : [];
+  const acknowledged = new Set(retries);
+  const issued = records.filter((person,index)=>result[2*index].results.length || acknowledged.has(person.id)).map(person=>person.id);
   return ok({issued});
 }
 
@@ -199,9 +206,9 @@ async function deleteOfficer(db,p,user,target,now) {
   const [result] = await db.batch([
     db.prepare(`UPDATE officers SET re='excluido:'||id,name='Cadastro excluído',war_name='',rank='',
       company='',team='',email='',phone='',active=0,role='Policial',password_hash='',
-      must_change_password=0,password_expires=NULL,recovery_email=NULL,registration_hash=NULL,
-      last_access=NULL,updated_at=?,deleted_at=? WHERE id=? AND re=? AND deleted_at IS NULL RETURNING id`)
-      .bind(now,now,target.id,target.re),
+      must_change_password=0,password_expires=NULL,recovery_email=NULL,registration_hash=NULL,initial_re_password=0,
+      last_access=NULL,updated_at=?,deleted_at=? WHERE id=? AND re=? AND role=? AND deleted_at IS NULL RETURNING id`)
+      .bind(now,now,target.id,target.re,target.role),
     db.prepare(`UPDATE launches SET officer_id=? WHERE re=? AND officer_id IS NULL AND public_key IS NULL
       AND EXISTS(SELECT 1 FROM officers WHERE id=? AND deleted_at=?)`).bind(target.id,target.re,target.id,now),
     db.prepare(`DELETE FROM sessions WHERE officer_id=? AND EXISTS(SELECT 1 FROM officers WHERE id=? AND deleted_at=?)`)
@@ -224,6 +231,7 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (action === 'changePassword') {
+    if (row.initial_re_password) throw new ApiFault('Confirme seu e-mail para concluir o primeiro acesso.',403);
     if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
     if (!(await matchesPassword(p.currentPassword,row.password_hash))) throw new ApiFault('Senha atual inválida.');
     if (p.newPassword === p.currentPassword) throw new ApiFault('Escolha uma senha diferente da anterior.');
@@ -259,6 +267,10 @@ async function officerAction(db,p,auth,headers) {
   if (action === 'saveOfficer') {
     const target = id ? await getOfficer(db,id) : null;
     const person = validOfficer(p,false,target?.rank);
+    if ((!user.isOwner && (target?.role === ADMIN || person.role === ADMIN)) ||
+        (target?.is_owner && (person.re !== target.re || person.role !== ADMIN))) {
+      throw new ApiFault('Somente o proprietário pode gerenciar administradores.',403,'protected_owner');
+    }
     if (!id) {
       if (!validPassword(p.password)) throw new ApiFault(passwordRule);
       const newId = crypto.randomUUID();
@@ -277,20 +289,34 @@ async function officerAction(db,p,auth,headers) {
         .bind(person.re,id).first();
       if (existing) throw new ApiFault('O novo RE possui histórico sem vínculo com este cadastro.',409);
     }
+    const newInitialHash = target.initial_re_password && person.re !== target.re ? await passwordHash(person.re) : null;
     const changes = [
-      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,phone=coalesce(?,phone),updated_at=? WHERE id=?`)
-        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,person.phone,now,id),
-      audit(db,user.id,'officer.update',id)
+      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,phone=coalesce(?,phone),
+        password_hash=coalesce(?,password_hash),updated_at=? WHERE id=? AND updated_at=? AND role=? RETURNING id`)
+        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,person.phone,
+          newInitialHash,now,id,target.updated_at,target.role),
+      db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+        SELECT ?,'officer.update',id FROM officers WHERE id=? AND updated_at=?`).bind(user.id,id,now)
     ];
     if (target.re !== person.re) {
-      changes.push(db.prepare('UPDATE launches SET officer_id=? WHERE officer_id IS NULL AND re=? AND public_key IS NULL').bind(id,target.re));
+      changes.push(db.prepare(`UPDATE launches SET officer_id=? WHERE officer_id IS NULL AND re=? AND public_key IS NULL
+        AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=?)`).bind(id,target.re,id,now));
     }
-    if (target.re !== person.re || target.role !== person.role || target.company !== person.company) changes.push(revoke(db,id));
-    if (target.role !== person.role) changes.push(audit(db,user.id,'officer.permissions',id));
-    await db.batch(changes);
+    if (target.re !== person.re || target.role !== person.role || target.company !== person.company) {
+      changes.push(db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL
+        AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=?)`).bind(Date.now(),id,id,now));
+    }
+    if (target.role !== person.role) changes.push(db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+      SELECT ?,'officer.permissions',id FROM officers WHERE id=? AND updated_at=?`).bind(user.id,id,now));
+    const [saved] = await db.batch(changes);
+    if (!saved.results.length) throw new ApiFault('O cadastro foi alterado. Atualize a lista e tente novamente.',409);
     return ok({id});
   }
   const target = await getOfficer(db,id);
+  if ((target.is_owner && (target.id !== user.id || action === 'toggleOfficerActive' || action === 'deleteOfficer')) ||
+      (target.role === ADMIN && !user.isOwner)) {
+    throw new ApiFault('Somente o proprietário pode gerenciar administradores.',403,'protected_owner');
+  }
   if (action === 'deleteOfficer') return deleteOfficer(db,p,user,target,now);
   if (action === 'confirmRecoveryEmail') {
     const email = trim(p.email,160).toLowerCase();
@@ -298,8 +324,8 @@ async function officerAction(db,p,auth,headers) {
       throw new ApiFault('Use o e-mail institucional atual de um cadastro ativo.');
     }
     const [change] = await db.batch([
-      db.prepare('UPDATE officers SET recovery_email=?,updated_at=? WHERE id=? AND email=? AND active=1')
-        .bind(email,now,id,email),
+      db.prepare('UPDATE officers SET recovery_email=?,updated_at=? WHERE id=? AND email=? AND active=1 AND role=?')
+        .bind(email,now,id,email,target.role),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
         SELECT ?,'officer.recovery_email.confirm',id FROM officers WHERE id=? AND recovery_email=? AND updated_at=?`)
         .bind(user.id,id,email,now)
@@ -336,11 +362,17 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (!validPassword(p.newPassword)) throw new ApiFault(passwordRule);
-  await db.batch([
-    db.prepare('UPDATE officers SET password_hash=?,must_change_password=1,password_expires=?,updated_at=?,registration_hash=NULL WHERE id=?')
-      .bind(await passwordHash(p.newPassword),Date.now()+TEMP_TIME,now,id),
-    revoke(db,id), audit(db,user.id,'officer.password.reset',id)
+  const hash = await passwordHash(p.newPassword);
+  const [reset] = await db.batch([
+    db.prepare(`UPDATE officers SET password_hash=?,must_change_password=1,password_expires=?,updated_at=?,
+      registration_hash=NULL,initial_re_password=0 WHERE id=? AND role=? AND updated_at=? RETURNING id`)
+      .bind(hash,Date.now()+TEMP_TIME,now,id,target.role,target.updated_at),
+    db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL
+      AND EXISTS(SELECT 1 FROM officers WHERE id=? AND password_hash=?)`).bind(Date.now(),id,id,hash),
+    db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id) SELECT ?,'officer.password.reset',id
+      FROM officers WHERE id=? AND password_hash=?`).bind(user.id,id,hash)
   ]);
+  if (!reset.results.length) throw new ApiFault('O cadastro foi alterado. Atualize a lista e tente novamente.',409);
   return ok();
 }
 

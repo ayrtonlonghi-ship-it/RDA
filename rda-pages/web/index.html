@@ -954,7 +954,7 @@
       <div class="modal-head">
         <div>
           <h3 id="officerImportTitle">Importar policiais</h3>
-          <p>Os cadastros entram como Policial. Cada senha provisória vale por 48 horas e deve ser trocada no primeiro acesso.</p>
+          <p>Os cadastros entram como Policial. A senha inicial é o RE com dígito e vale por 48 horas. No primeiro acesso, o policial confirma o e-mail institucional e cria sua senha pessoal.</p>
         </div>
         <button class="modal-close" type="button" id="btnCloseOfficerImport" aria-label="Fechar">&times;</button>
       </div>
@@ -964,10 +964,9 @@
           <input id="officerCsv" class="input" type="file" accept=".csv,text/csv" required />
           <button class="text-btn" type="button" id="btnOfficerImportModel">Baixar modelo CSV</button>
         </div>
-        <label class="pub-hint"><input id="officerImportConfirmEmails" type="checkbox"> Confirmei que os e-mails pertencem aos policiais da lista.</label>
+        <label class="pub-hint"><input id="officerImportConfirmEmails" type="checkbox" required> Confirmei que os e-mails pertencem aos policiais da lista.</label>
         <p id="officerImportStatus" class="pub-hint" role="status" aria-live="polite"></p>
         <div class="modal-actions">
-          <button class="btn btn-secondary hidden" id="btnOfficerImportPasswords" type="button">Baixar senhas provisórias</button>
           <button class="btn btn-primary" id="btnImportOfficers" type="submit">Importar</button>
         </div>
       </form>
@@ -1099,7 +1098,7 @@
 
   <script src="config.js?v=d1-12"></script>
   <script src="schema.js?v=d1-10"></script>
-  <script src="app.js?v=d1-13"></script>
+  <script src="app.js?v=d1-14"></script>
   <script src="publico.js?v=d1-12"></script>
 <script src="visual.js?v=2"></script>
 </body>

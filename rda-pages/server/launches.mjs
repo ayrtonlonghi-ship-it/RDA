@@ -179,8 +179,8 @@ async function setLaunchDeleted(db,p,user) {
     throw new ApiFault('Selecione de 1 a 50 lançamentos válidos.');
   }
   const desired = Number(!restoring);
-  const owned = user.role !== ADMIN ? ' AND '+ownership : '';
-  const args = user.role !== ADMIN ? [user.id,user.re] : [];
+  const owned = user.role !== ADMIN ? " AND "+ownership+" AND julianday(json_extract(data,'$.createdAt'))>julianday(?)" : '';
+  const args = user.role !== ADMIN ? [user.id,user.re,new Date(Date.now()-86400000).toISOString()] : [];
   const now = new Date().toISOString();
   const {results} = await db.prepare(`UPDATE launches SET deleted=?,updated_at=?,updated_by=?
     WHERE deleted<>? AND id IN (${ids.map(() => '?').join(',')})${owned} RETURNING id`)

@@ -21,7 +21,7 @@ test('pico de quatro companhias, correções e fechamento de 15 mil registros', 
     await db.batch(sql.split(/;\r?\n(?=\s*(?:CREATE|ALTER|INSERT|UPDATE|DROP)\b)/).map(part => db.prepare(part)));
   }
   async function createUser(index,role,company) {
-    const user = {id:randomUUID(),re:'99000'+index+'-0',password:secret()};
+    const user = {id:randomUUID(),re:'99'+String(index).padStart(4,'0')+'-0',password:secret()};
     await db.prepare(`INSERT INTO officers(id,re,name,company,team,email,role,password_hash,created_at,updated_at,must_change_password)
       VALUES(?,?,?,?,?,?,?,?,?,?,0)`).bind(user.id,user.re,'USUÁRIO FICTÍCIO',company,'ADM',
         'ficticio'+index+'@policiamilitar.sp.gov.br',role,await passwordHash(user.password),now,now).run();
@@ -52,6 +52,11 @@ test('pico de quatro companhias, correções e fechamento de 15 mil registros', 
     await api('login',await createUser(i+1,'Policial',company));
     officers.push(api);
   }
+  const arriving = [];
+  for (let i=0; i<40; i++) arriving.push(await createUser(i+10,'Policial',companies[i%4]));
+  const logins = await Promise.all(arriving.map(user=>client()('login',user)));
+  assert.equal(logins.length,40);
+  assert.ok(logins.every(reply=>reply.user.role==='Policial'));
   await officers[0]('exportMonthlyXlsx',{month:'2026-03',paged:true},403);
   const date = '2026-03-05';
   const base = {date,operation:'RDA',team:'ADM',shift:'Matutino',values:{r51:2,r52:1},notes:'VOLUME FICTÍCIO'};

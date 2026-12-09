@@ -68,7 +68,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   const finalAdminPassword = secret();
   await a('changePassword',{currentPassword:admin.password,newPassword:finalAdminPassword});
   assert.equal((await a('me')).user.mustChangePassword,false);
-  assert.equal((await a('toggleOfficerActive',{id:admin.id,active:false},409)).code,'last_admin');
+  assert.equal((await a('toggleOfficerActive',{id:admin.id,active:false},403)).code,'protected_owner');
   const applicant = {re:'900997-A',password:'Teste123',confirmPassword:'Teste123',name:'joão   fictício',
     email:'cadastro@policiamilitar.sp.gov.br'};
   await unauth('register',{...applicant,password:'Teste12',confirmPassword:'Teste12'},400);
