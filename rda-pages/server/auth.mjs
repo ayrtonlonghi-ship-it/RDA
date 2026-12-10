@@ -111,7 +111,7 @@ function officerPhone(value) {
   return '55'+local;
 }
 
-function validOfficer(p,self=false,previousRank='') {
+function validOfficer(p,{self=false,previousRank='',allowUnassignedTeam=false}={}) {
   const person = {
     name:trim(p.name,160).replace(/\s+/g,' ').toLocaleUpperCase('pt-BR'), email:trim(p.email,160).toLowerCase(),
     warName:trim(p.warName,80), rank:trim(p.rank,80), phone:officerPhone(p.phone)
@@ -124,9 +124,10 @@ function validOfficer(p,self=false,previousRank='') {
   }
   if (self) return person;
   Object.assign(person,{re:normalizeRe(p.re),company:trim(p.company),team:trim(p.team),role:p.role});
+  const teamValid = schema.equipesDaCompanhia(person.company).includes(person.team) || (allowUnassignedTeam && !person.team);
   if (!RE.test(person.re) || !companies.includes(person.company) ||
-      !schema.equipesDaCompanhia(person.company).includes(person.team) || ![ADMIN,USER].includes(person.role)) {
-    throw new ApiFault('Verifique o RE, a companhia, a equipe e o perfil.');
+      !teamValid || ![ADMIN,USER].includes(person.role)) {
+    throw new ApiFault(allowUnassignedTeam ? 'Verifique o RE e a companhia.' : 'Verifique o RE, a companhia, a equipe e o perfil.');
   }
   return person;
 }
@@ -140,7 +141,7 @@ async function registerOfficer(db,p,request,env) {
   const re = normalizeRe(p.re);
   if (!RE.test(re)) throw new ApiFault('Informe o RE com dígito.');
   await limit(db,request,env,'register-re',5,15,re);
-  const {name,email,phone} = validOfficer({name:p.name,email:p.email,phone:p.phone},true);
+  const {name,email,phone} = validOfficer({name:p.name,email:p.email,phone:p.phone},{self:true});
   if (!validPassword(p.password)) throw new ApiFault(passwordRule);
   if (p.password !== p.confirmPassword) throw new ApiFault('As senhas não conferem.');
   const id = crypto.randomUUID();
@@ -164,7 +165,7 @@ async function importOfficers(db,p,actor) {
   const records = p.officers.map((entry,index) => {
     try {
       if (!UUID.test(entry?.id ?? '')) throw new ApiFault('Identificador de cadastro inválido.');
-      return {...validOfficer({...entry,role:USER}),id:entry.id};
+      return {...validOfficer({...entry,role:USER,team:''},{allowUnassignedTeam:true}),id:entry.id};
     } catch (cause) {
       if (cause instanceof ApiFault) throw new ApiFault(`Registro ${index+1}. ${cause.message}`);
       throw cause;
@@ -249,7 +250,7 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (action === 'saveProfile') {
-    const person = validOfficer(p,true,row.rank);
+    const person = validOfficer(p,{self:true,previousRank:row.rank});
     await db.batch([
       db.prepare('UPDATE officers SET name=?,war_name=?,rank=?,email=?,phone=coalesce(?,phone),updated_at=? WHERE id=?')
         .bind(person.name,person.warName,person.rank,person.email,person.phone,now,user.id),
@@ -267,7 +268,7 @@ async function officerAction(db,p,auth,headers) {
   if (action === 'importOfficers') return importOfficers(db,p,user.id);
   if (action === 'saveOfficer') {
     const target = id ? await getOfficer(db,id) : null;
-    const person = validOfficer(p,false,target?.rank);
+    const person = validOfficer(p,{previousRank:target?.rank});
     if ((!user.isOwner && (target?.role === ADMIN || person.role === ADMIN)) ||
         (target?.is_owner && (person.re !== target.re || person.role !== ADMIN))) {
       throw new ApiFault('Somente o proprietário pode gerenciar administradores.',403,'protected_owner');

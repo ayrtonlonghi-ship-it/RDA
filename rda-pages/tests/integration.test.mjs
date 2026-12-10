@@ -119,7 +119,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('submitLaunch',{registro:{...base,operation:'MECS',date,location:'Local fictício',area:'Área fictícia',
     startTime:'08:00',endTime:'12:00',values:{r51:5,op_quantidade:1}},requestKey:randomUUID()});
   await b('submitLaunch',{registro:{...base,date:'2026-02-30'},requestKey:randomUUID()},400);
-  await b('submitLaunch',{registro:{...base,company:'1ª Cia'},requestKey:randomUUID()},403);
+  await b('submitLaunch',{registro:{...base,date:'2099-01-01'},requestKey:randomUUID()},403);
   assert.equal((await b('listLaunches',{month})).total,1);
   const first = await a('listLaunches',{month,size:1});
   assert.ok(first.next);
@@ -228,6 +228,12 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await employee('login',{re:volunteer.re,password:temporary});
   const lastPassword = secret();
   await employee('changePassword',{currentPassword:temporary,newPassword:lastPassword});
+  const coverage = await employee('submitLaunch',{registro:{...base,company:'1ª Cia'},requestKey:randomUUID()});
+  assert.equal(coverage.launch.company,'1ª Cia');
+  assert.equal((await employee('me')).user.companhia,'2ª Cia');
+  const moved = await employee('submitLaunch',{registro:{...base,id:coverage.launch.id,company:'3ª Cia'},expectedVersion:1});
+  assert.equal(moved.launch.company,'3ª Cia');
+  assert.equal((await a('listLaunches',{month,company:'3ª Cia'})).launches[0].id,coverage.launch.id);
   await employee('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
   await a('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
   await a('deleteOfficer',{id,confirmationRe:admin.re},400);

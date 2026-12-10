@@ -62,8 +62,8 @@ function normalizePublic(launch) {
 }
 
 function checkInternal(launch,user,previous) {
-  if (user.role !== ADMIN && (launch.company !== user.companhia || launch.date > periodFormatter.format(Date.now()))) {
-    throw new ApiFault('A companhia ou a data informada exige autorização administrativa.',403);
+  if (user.role !== ADMIN && launch.date > periodFormatter.format(Date.now())) {
+    throw new ApiFault('Somente administradores podem lançar datas futuras.',403);
   }
   const cfg = Object.hasOwn(schema.ATIVIDADES,launch.operation) && schema.ATIVIDADES[launch.operation];
   if (!cfg || (!schema.equipesDaCompanhia(launch.company).includes(launch.team) && launch.team !== previous?.team)) {

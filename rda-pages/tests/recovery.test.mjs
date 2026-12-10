@@ -94,7 +94,7 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
 
   const temporary = 'A1b2c3d4e5f6';
   const batch = [1,2].map(i=>({id:randomUUID(),re:'90098'+i+'-0',name:'Policial fictício '+i,
-    email:'importacao'+i+'@policiamilitar.sp.gov.br',company:'2ª Cia',team:'ADM',password:temporary,
+    email:'importacao'+i+'@policiamilitar.sp.gov.br',company:'2ª Cia',password:temporary,
     warName:'TESTE '+i,rank:'Sd PM',phone:'(11) 90000-1234',role:i===1 ? 'Policial' : 'Administrador'}));
   await officer('importOfficers',{officers:batch},403);
   await admin('importOfficers',{officers:batch},400);
@@ -125,22 +125,24 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   assert.equal(importedUser.warName,'TESTE 1');
   assert.equal(importedUser.rank,'Sd PM');
   assert.equal(importedUser.phone,'5511900001234');
+  assert.equal(importedUser.team,'');
+  await admin('saveOfficer',{...batch[0],team:'ADM',role:'Policial'},200);
   assert.equal((await db.prepare('SELECT role FROM officers WHERE id=?').bind(batch[1].id).first()).role,'Policial');
-  await officer('saveOfficer',{...batch[1],role:'Administrador'},403);
-  await admin('saveOfficer',{...batch[1],role:'Administrador'},409);
+  await officer('saveOfficer',{...batch[1],team:'ADM',role:'Administrador'},403);
+  await admin('saveOfficer',{...batch[1],team:'ADM',role:'Administrador'},409);
   await admin('adminResetPassword',{id:batch[1].id,newPassword:temporary},200);
   const expiry = (await db.prepare('SELECT password_expires FROM officers WHERE id=?').bind(batch[1].id).first()).password_expires;
   assert.ok(expiry>Date.now());
   await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(expired,batch[1].id).run();
   await client()('login',{re:batch[1].re,password:temporary},401);
   await db.prepare('UPDATE officers SET password_expires=? WHERE id=?').bind(expiry,batch[1].id).run();
-  await admin('saveOfficer',{...batch[1],role:'Administrador'},200);
+  await admin('saveOfficer',{...batch[1],team:'ADM',role:'Administrador'},200);
   const otherAdmin = client();
   assert.equal((await otherAdmin('login',{re:batch[1].re,password:temporary},200)).body.user.role,'Administrador');
   await otherAdmin('changePassword',{currentPassword:temporary,newPassword},200);
   await otherAdmin('toggleOfficerActive',{id:adminId,active:false},403);
   await otherAdmin('adminResetPassword',{id:adminId,newPassword:temporary},403);
-  await otherAdmin('saveOfficer',{...batch[0],role:'Administrador'},403);
+  await otherAdmin('saveOfficer',{...batch[0],team:'ADM',role:'Administrador'},403);
   assert.equal(importedUser.mustChangePassword,false);
   assert.equal(importedUser.recoveryEmailConfirmed,true);
   await imported('listLaunches',{month:'2026-12'},200);

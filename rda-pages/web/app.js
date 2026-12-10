@@ -298,7 +298,7 @@
     $("userDisplayName").innerHTML = whatsappContact(state.user.phone,name);
     $("userDisplaySub").textContent = `${state.user.re} · ${state.user.isOwner ? "Proprietário" : state.user.role}`;
     $("bannerUserName").innerHTML = `Você está lançando como ${whatsappContact(state.user.phone,name)}`;
-    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team}`;
+    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team || "Equipe a definir"}`;
   }
 
   function applyRoleVisibility() {
@@ -452,7 +452,8 @@
 
   function populateTeamOptions(sel, companhia) {
     const equipes = equipesDe(companhia);
-    sel.innerHTML = equipes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+    sel.innerHTML = '<option value="">Selecione a equipe</option>' +
+      equipes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
   }
 
   function populateFilterSelects() {
@@ -502,7 +503,7 @@
       const comps = listaCompanhias();
       ofCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     }
-    $("ofTeam").innerHTML = SCHEMA.EQUIPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+    populateTeamOptions($("ofTeam"),ofCompany?.value);
   }
 
   function launchStatusHtml(item) {
@@ -786,10 +787,9 @@
     const compUser = state.user && state.user.companhia ? state.user.companhia : "2ª Cia";
     if ($("fCompany")) {
       $("fCompany").value = compUser;
-      $("fCompany").disabled = !isAdmin();
     }
     populateTeamOptions($("fTeam"), compUser);
-    $("fTeam").value = (state.user && equipesDe(compUser).includes(state.user.team)) ? state.user.team : "ADM";
+    $("fTeam").value = equipesDe(compUser).includes(state.user?.team) ? state.user.team : "";
     $("fOperation").value = "RDA";
     $("fShift").value = "";
     $("fStartTime").value = "";
@@ -821,7 +821,6 @@
     $("fDate").value = launch.date || todayIso();
     if ($("fCompany")) {
       $("fCompany").value = launch.company || (state.user && state.user.companhia) || "2ª Cia";
-      $("fCompany").disabled = !isAdmin();
     }
     populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
     const legacy = isDejemDelegadaTeam(launch.team);
@@ -853,6 +852,7 @@
     try {
       drafts.set(draftStorageKey(op), JSON.stringify({
         date: $("fDate").value,
+        company: $("fCompany").value,
         team: $("fTeam").value,
         shift: $("fShift").value,
         startTime: $("fStartTime").value,
@@ -875,6 +875,13 @@
       if (!raw) return;
       const d = JSON.parse(raw);
       if (d.date) $("fDate").value = d.date;
+      if (listaCompanhias().some(unit => unit.nome === d.company)) {
+        $("fCompany").value = d.company;
+        const team = $("fTeam").value;
+        populateTeamOptions($("fTeam"),d.company);
+        if (equipesDe(d.company).includes(team)) $("fTeam").value = team;
+        $("fArea").value = `1º BPTran / ${d.company}`;
+      }
       if (equipesDe($("fCompany").value).includes(d.team)) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
@@ -1341,7 +1348,7 @@
         </td>
         <td>${esc(o.re)}</td>
         <td>
-          <div class="cell-main">${esc(o.team)}</div>
+          <div class="cell-main">${esc(o.team || "A definir")}</div>
           <div class="cell-sub">${esc(o.companhia || "A definir")}</div>
         </td>
         <td>
@@ -1402,9 +1409,9 @@
     $("officerModal").classList.remove("hidden");
   }
 
-  const importOfficerColumns = ["nome","re","email","companhia","equipe"];
-  const optionalOfficerColumns = ["nome de guerra","posto ou graduação","telefone","perfil"];
-  const importOfficerHeaders = ["nome","nome de guerra","posto ou graduação","re","telefone","email","companhia","equipe"];
+  const importOfficerColumns = ["nome","re","email","companhia"];
+  const optionalOfficerColumns = ["nome de guerra","posto ou graduação","telefone","perfil","equipe"];
+  const importOfficerHeaders = ["nome","nome de guerra","posto ou graduação","re","telefone","email","companhia"];
   const importHeaderAliases = {"nome completo":"nome","nome_de_guerra":"nome de guerra","posto":"posto ou graduação",
     "posto ou graduacao":"posto ou graduação","e-mail":"email","e-mail para recuperação":"email",
     "identificação funcional":"re"};
@@ -1437,15 +1444,14 @@
       const row = Object.fromEntries(headers.map((key,i)=>[key,values[i] || ""]));
       const re = row.re.toUpperCase().replace(/^(\d{6})([A-Z0-9])$/,"$1-$2");
       const company = listaCompanhias().find(entry=>norm(entry.nome)===norm(row.companhia))?.nome;
-      const team = company && equipesDe(company).find(value=>norm(value)===norm(row.equipe));
       const rank = row["posto ou graduação"] && SCHEMA.POSTOS_PM.find(value=>norm(value)===norm(row["posto ou graduação"]));
       const phone = row.telefone || "";
       const digits = phone.replace(/\D/g,"");
       const localPhone = digits.length>11 && digits.startsWith("55") ? digits.slice(2) : digits;
       if (values.length !== headers.length || row.nome.length < 5 || !/^\d{6}-[0-9A-Z]$/.test(re) ||
           !/^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(row.email) ||
-          !company || !team) {
-        throw new Error(`Registro ${index+1} inválido. Confira o nome, o RE, o e-mail institucional, a companhia e a equipe.`);
+          !company) {
+        throw new Error(`Registro ${index+1} inválido. Confira o nome, o RE, o e-mail institucional e a companhia.`);
       }
       if (row["posto ou graduação"] && !rank) throw new Error(`Registro ${index+1}. Confira o posto ou a graduação.`);
       if (phone && (phone.length>36 || !/^\+?[\d() .-]+$/.test(phone) || !/^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(localPhone))) {
@@ -1454,7 +1460,7 @@
       if (unique.has(re)) throw new Error(`Registro ${index+1} com RE repetido no arquivo.`);
       unique.add(re);
       return {id:crypto.randomUUID(),name:row.nome.toUpperCase(),re,email:row.email.toLowerCase(),
-        company,team,rank,warName:row["nome de guerra"],phone};
+        company,rank,warName:row["nome de guerra"],phone};
     });
   }
 
@@ -1988,6 +1994,7 @@
         if (/^1º BPTran \/ /.test($("fArea").value || "")) $("fArea").value = `1º BPTran / ${$("fCompany").value}`;
         applyTeamShiftRules();
         renderLaunchFormView();
+        saveDraft();
       };
     }
     $("fTeam").onchange = () => {

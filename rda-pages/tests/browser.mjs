@@ -117,10 +117,10 @@ try {
         const modelDownload = page.waitForEvent('download');
         await page.locator('#btnOfficerImportModel').click();
         const template = await readFile(await (await modelDownload).path(),'utf8');
-        assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia;equipe');
+        assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia');
         await page.locator('#officerCsv').setInputFiles({
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
-            `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;ADM;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;ADM;Administrador\n`)
+            `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;Administrador\n`)
         });
         await page.locator('#officerImportConfirmEmails').check();
         await page.locator('#btnImportOfficers').click();
@@ -142,6 +142,17 @@ try {
           await firstLogin.locator('#cpConfirm').fill(personal);
           await firstLogin.getByRole('button',{name:'Salvar nova senha'}).click();
           await firstLogin.locator('#changePassModal').waitFor({state:'hidden'});
+          const company = firstLogin.locator('#fCompany');
+          assert.equal(await company.inputValue(),'2ª Cia');
+          assert.equal(await firstLogin.locator('#fTeam').inputValue(),'');
+          await company.selectOption('4ª Cia');
+          assert.equal(await firstLogin.locator('#fArea').inputValue(),'1º BPTran / 4ª Cia');
+          await firstLogin.locator('#fTeam').selectOption('ADM');
+          await firstLogin.locator('#fShift').selectOption('Matutino');
+          const submitted = firstLogin.waitForResponse(res => res.request().postData()?.includes('"submitLaunch"') && res.ok());
+          firstLogin.once('dialog',dialog=>dialog.accept());
+          await firstLogin.locator('#btnSubmitLaunch').click();
+          assert.equal((await (await submitted).json()).launch.company,'4ª Cia');
         } finally {
           await firstLogin.close();
         }
@@ -150,6 +161,7 @@ try {
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
         assert.equal(await page.locator('#ofRole').inputValue(),'Policial');
+        assert.equal(await page.locator('#ofTeam').inputValue(),'');
         await page.locator('#officerModal [data-close-modal]').click();
         page.once('dialog',dialog=>dialog.accept(importedRe));
         await imported.getByRole('button',{name:'Excluir cadastro'}).click();
