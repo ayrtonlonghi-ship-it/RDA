@@ -113,8 +113,9 @@
   }
 
   function whatsappContact(phone,label) {
-    return /^55[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(phone || "")
-      ? `<a class="officer-contact" href="https://wa.me/${phone}" target="_blank" rel="noopener noreferrer" title="Abrir conversa no WhatsApp">${esc(label)}</a>`
+    const number = SCHEMA.normalizarTelefone(phone);
+    return number
+      ? `<a class="officer-contact" href="https://wa.me/${number}" target="_blank" rel="noopener noreferrer" title="Abrir conversa no WhatsApp">${esc(label)}</a>`
       : esc(label);
   }
 
@@ -1446,16 +1447,14 @@
       const company = listaCompanhias().find(entry=>norm(entry.nome)===norm(row.companhia))?.nome;
       const rank = row["posto ou graduação"] && SCHEMA.POSTOS_PM.find(value=>norm(value)===norm(row["posto ou graduação"]));
       const phone = row.telefone || "";
-      const digits = phone.replace(/\D/g,"");
-      const localPhone = digits.length>11 && digits.startsWith("55") ? digits.slice(2) : digits;
       if (values.length !== headers.length || row.nome.length < 5 || !/^\d{6}-[0-9A-Z]$/.test(re) ||
           !/^[^\s@]+@policiamilitar\.sp\.gov\.br$/i.test(row.email) ||
           !company) {
         throw new Error(`Registro ${index+1} inválido. Confira o nome, o RE, o e-mail institucional e a companhia.`);
       }
       if (row["posto ou graduação"] && !rank) throw new Error(`Registro ${index+1}. Confira o posto ou a graduação.`);
-      if (phone && (phone.length>36 || !/^\+?[\d() .-]+$/.test(phone) || !/^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(localPhone))) {
-        throw new Error(`Registro ${index+1}. Informe um telefone brasileiro com DDD.`);
+      if (SCHEMA.normalizarTelefone(phone) === null) {
+        throw new Error(`Registro ${index+1}. Informe um telefone com DDD e 8 ou 9 dígitos após o DDD.`);
       }
       if (unique.has(re)) throw new Error(`Registro ${index+1} com RE repetido no arquivo.`);
       unique.add(re);

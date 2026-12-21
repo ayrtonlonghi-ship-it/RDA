@@ -28,6 +28,18 @@ window.RDA_SCHEMA = (() => {
     return EQUIPES_POR_COMPANHIA[companhia] || EQUIPES;
   }
 
+  function normalizarTelefone(value) {
+    if (typeof value !== "string" || value.length > 36) return null;
+    const text = value.trim();
+    if (!text) return "";
+    if (!/^\+?[\d() .-]+$/.test(text)) return null;
+    const digits = text.replace(/\D/g,"");
+    const hasCountryCode = /^55\d{10,11}$/.test(digits);
+    if (text.startsWith("+") && !hasCountryCode) return null;
+    const local = hasCountryCode ? digits.slice(2) : digits;
+    return /^[1-9]\d(?:[2-9]\d{7}|9\d{8})$/.test(local) ? "55"+local : null;
+  }
+
   const TURNOS = ["Matutino", "Vespertino", "Noturno"];
 
   const ATIVIDADE_CORES = {
@@ -241,6 +253,6 @@ window.RDA_SCHEMA = (() => {
   return {
     EQUIPES, POSTOS_PM, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento
+    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento, normalizarTelefone
   };
 })();

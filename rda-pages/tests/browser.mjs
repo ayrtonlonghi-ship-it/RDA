@@ -120,7 +120,7 @@ try {
         assert.equal(template.trim(),'nome;nome de guerra;posto ou graduação;re;telefone;email;companhia');
         await page.locator('#officerCsv').setInputFiles({
           name:'policiais-ficticios.csv',mimeType:'text/csv',buffer:Buffer.from(
-            `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(11) 90000-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;Administrador\n`)
+            `${template.trim()};perfil\n"José Fictício";FICTÍCIO;Sd PM;${re1};(81) 8765-0100;teste${suffix}@policiamilitar.sp.gov.br;2ª Cia;Administrador\nMaria Fictícia;MARIA;Cb PM;${re2};;outro${suffix}@policiamilitar.sp.gov.br;4ª Cia;Administrador\n`)
         });
         await page.locator('#officerImportConfirmEmails').check();
         await page.locator('#btnImportOfficers').click();
@@ -157,7 +157,7 @@ try {
           await firstLogin.close();
         }
         const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
-        await imported.locator('a[href="https://wa.me/5511900000100"]').waitFor();
+        await imported.locator('a[href="https://wa.me/558187650100"]').waitFor();
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
         assert.equal(await page.locator('#ofRole').inputValue(),'Policial');

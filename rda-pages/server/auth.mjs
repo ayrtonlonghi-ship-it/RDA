@@ -99,16 +99,9 @@ async function authenticate(db,request) {
 
 function officerPhone(value) {
   if (value === undefined) return null;
-  if (typeof value !== 'string' || value.length > 36) throw new ApiFault('Informe um telefone brasileiro com DDD.');
-  const text = trim(value,36);
-  if (!text) return '';
-  if (!/^\+?[\d() .-]+$/.test(text)) throw new ApiFault('Informe um telefone brasileiro com DDD.');
-  const digits = text.replace(/\D/g,'');
-  const local = digits.length > 11 && digits.startsWith('55') ? digits.slice(2) : digits;
-  if (!/^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(local)) {
-    throw new ApiFault('Informe um telefone brasileiro com DDD.');
-  }
-  return '55'+local;
+  const phone = schema.normalizarTelefone(value);
+  if (phone === null) throw new ApiFault('Informe um telefone com DDD e 8 ou 9 dígitos após o DDD.');
+  return phone;
 }
 
 function validOfficer(p,{self=false,previousRank='',allowUnassignedTeam=false}={}) {

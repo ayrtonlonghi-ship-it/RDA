@@ -95,7 +95,7 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   const temporary = 'A1b2c3d4e5f6';
   const batch = [1,2].map(i=>({id:randomUUID(),re:'90098'+i+'-0',name:'Policial fictício '+i,
     email:'importacao'+i+'@policiamilitar.sp.gov.br',company:'2ª Cia',password:temporary,
-    warName:'TESTE '+i,rank:'Sd PM',phone:'(11) 90000-1234',role:i===1 ? 'Policial' : 'Administrador'}));
+    warName:'TESTE '+i,rank:'Sd PM',phone:i===1 ? '(81) 8765-1234' : '+55 (55) 3456-1234',role:i===1 ? 'Policial' : 'Administrador'}));
   await officer('importOfficers',{officers:batch},403);
   await admin('importOfficers',{officers:batch},400);
   await admin('importOfficers',{officers:[batch[0],{...batch[1],re:batch[0].re}],confirmEmails:true},400);
@@ -124,7 +124,8 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   assert.equal(importedUser.name,'POLICIAL FICTÍCIO 1');
   assert.equal(importedUser.warName,'TESTE 1');
   assert.equal(importedUser.rank,'Sd PM');
-  assert.equal(importedUser.phone,'5511900001234');
+  assert.equal(importedUser.phone,'558187651234');
+  assert.equal((await db.prepare('SELECT phone FROM officers WHERE id=?').bind(batch[1].id).first()).phone,'555534561234');
   assert.equal(importedUser.team,'');
   await admin('saveOfficer',{...batch[0],team:'ADM',role:'Policial'},200);
   assert.equal((await db.prepare('SELECT role FROM officers WHERE id=?').bind(batch[1].id).first()).role,'Policial');
