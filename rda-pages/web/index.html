@@ -1015,10 +1015,11 @@
           </div>
           <div class="field-group">
             <label class="field-label" for="ofRole">Perfil</label>
-            <select id="ofRole" class="select">
+            <select id="ofRole" class="select" aria-describedby="ofOwnerHint">
               <option value="Policial">Policial</option>
               <option value="Administrador">Administrador</option>
             </select>
+            <p id="ofOwnerHint" class="pub-hint hidden"></p>
           </div>
         </div>
         <div id="ofPassWrap" class="field-group" style="margin-bottom:16px;">
@@ -1098,7 +1099,7 @@
 
   <script src="config.js?v=d1-12"></script>
   <script src="schema.js?v=d1-13"></script>
-  <script src="app.js?v=d1-19"></script>
+  <script src="app.js?v=d1-20"></script>
   <script src="publico.js?v=d1-13"></script>
 <script src="visual.js?v=2"></script>
 </body>

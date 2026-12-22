@@ -136,6 +136,12 @@ try {
       }
       await page.locator('#btnCloseOfficerImport').click();
       if (width === 1366) {
+        const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
+        await imported.getByRole('button',{name:'Editar cadastro'}).click();
+        const ownerOption = page.locator('#ofRole option[value="Proprietário"]');
+        await page.locator('#ofOwnerHint').getByText(/trocar a senha temporária/).waitFor();
+        assert.equal(await ownerOption.isDisabled(),true);
+        await page.locator('#officerModal [data-close-modal]').click();
         const firstLogin = await browser.newPage({viewport:{width,height}});
         try {
           await firstLogin.goto(url);
@@ -164,23 +170,17 @@ try {
         } finally {
           await firstLogin.close();
         }
-        const refreshed = page.waitForResponse(res =>
-          res.request().postData()?.includes('"listOfficers"') && res.ok());
-        await page.locator('#officerSearch').fill(importedRe);
-        await refreshed;
-        const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
-        await imported.getByText(/Trocar senha no login/).waitFor({state:'detached'});
         await imported.locator('a[href="https://wa.me/558187650100"]').waitFor();
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
+        await page.locator('#officerModal').waitFor();
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
         assert.equal(await page.locator('#ofRole').inputValue(),'Policial');
-        assert.equal(await page.locator('#ofRole option[value="Proprietário"]').count(),1);
+        assert.equal(await ownerOption.isEnabled(),true);
         assert.equal(await page.locator('#ofTeam').inputValue(),'');
         await page.locator('#officerModal [data-close-modal]').click();
         page.once('dialog',dialog=>dialog.accept(importedRe));
         await imported.getByRole('button',{name:'Excluir cadastro'}).click();
         await imported.waitFor({state:'detached'});
-        await page.locator('#officerSearch').fill('');
       }
       await page.locator('#btnOpenNewOfficer').waitFor();
       await page.locator('#btnOpenNewOfficer').click();

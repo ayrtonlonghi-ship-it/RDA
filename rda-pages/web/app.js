@@ -1383,9 +1383,19 @@
     $("ofRe").disabled = !isAdmin() || Boolean(officer?.isOwner);
     const roleField = $("ofRole");
     roleField.querySelector('option[value="Proprietário"]')?.remove();
-    if (officer?.isOwner || (state.user?.isPrimaryOwner && officer?.active && !officer.mustChangePassword)) {
-      roleField.add(new Option("Proprietário","Proprietário"));
+    let ownerHint = "";
+    if (officer?.isOwner || state.user?.isPrimaryOwner) {
+      const ownerOption = new Option("Proprietário","Proprietário");
+      ownerOption.disabled = !officer?.isOwner && (!officer?.active || officer.mustChangePassword);
+      roleField.add(ownerOption);
+      if (ownerOption.disabled) {
+        if (!officer) ownerHint = "Salve o cadastro. O perfil Proprietário fica disponível após o primeiro acesso com a senha pessoal.";
+        else if (!officer.active) ownerHint = "Ative o cadastro para habilitar o perfil Proprietário.";
+        else ownerHint = "O perfil Proprietário fica disponível depois que o policial trocar a senha temporária.";
+      }
     }
+    $("ofOwnerHint").textContent = ownerHint;
+    $("ofOwnerHint").classList.toggle("hidden", !ownerHint);
     roleField.disabled = !state.user?.isOwner || Boolean(officer?.isPrimaryOwner) ||
       (Boolean(officer?.isOwner) && !state.user?.isPrimaryOwner);
     $("ofRe").value = officer ? officer.re : "";
@@ -2187,7 +2197,20 @@
         finally { deleteButton.disabled = false; }
       } else if (editId) {
         const off = state.officers.find(o => o.id === editId);
-        if (off) openOfficerModal(off);
+        if (!off) return;
+        if (!state.user.isPrimaryOwner) return openOfficerModal(off);
+        const button = e.target.closest("[data-edit-officer]");
+        button.disabled = true;
+        try {
+          const {officers} = await apiCall("listOfficers",{search:off.re});
+          const updated = officers.find(officer=>officer.id === editId);
+          if (!updated) return toast("O cadastro mudou. Atualize a lista e tente novamente.");
+          if (state.view === "policiais") openOfficerModal(updated);
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          button.disabled = false;
+        }
       } else if (recoveryId) {
         const off = state.officers.find(o => o.id === recoveryId);
         if (!off || !confirm(`Você verificou por um canal institucional que ${off.email} pertence a ${off.name} e autoriza seu uso para recuperar a senha?`)) return;
