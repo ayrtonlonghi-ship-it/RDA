@@ -826,10 +826,10 @@
     populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
     const legacy = isDejemDelegadaTeam(launch.team);
     if (legacy) $("fTeam").add(new Option("Operação sem equipe",launch.team));
-    $("fTeam").disabled = legacy;
+    $("fTeam").disabled = legacy && !isAdmin();
     $("fTeam").value = launch.team || "ADM";
     $("fOperation").value = launch.operation || "RDA";
-    $("fOperation").disabled = true;
+    $("fOperation").disabled = !isAdmin();
     $("fShift").value = launch.shift || "";
     $("fStartTime").value = launch.startTime || "";
     $("fEndTime").value = launch.endTime || "";
@@ -1096,15 +1096,11 @@
   }
 
   function collectCleanValues(op, team) {
-    const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
-    const routingAllowed = (op === "RDA" && isDejemDelegadaTeam(team))
-      ? SCHEMA.DEJEM_DELEGADA_RDA_ALLOWED
-      : null;
-    const allowed = new Set();
-    cfg.sections.forEach(s => s.fields.forEach(f => {
-      if (!f.lockedInRda && !f.autoTotal && (!routingAllowed || routingAllowed.has(f.id))) allowed.add(f.id);
-    }));
-    const clean = Object.fromEntries(Object.entries(state.editingLaunch?.values || {}).filter(([id])=>!allowed.has(id)));
+    const allowed = SCHEMA.indicadoresEditaveis(op,team);
+    const original = state.editingLaunch;
+    const preserveHidden = original?.operation === op &&
+      (op !== "RDA" || isDejemDelegadaTeam(team) === isDejemDelegadaTeam(original.team));
+    const clean = preserveHidden ? Object.fromEntries(Object.entries(original.values || {}).filter(([id])=>!allowed.has(id))) : {};
     allowed.forEach(id => {
       const raw = state.formValues[id];
       if (raw !== undefined && raw !== "") {
@@ -1360,14 +1356,14 @@
           <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Pendente" : "Inativo"}</span>
         </td>
         <td>
-          ${o.role !== "Administrador" || state.user.isOwner ? `<div style="display:flex;gap:10px;flex-wrap:wrap;">
+          ${o.role !== "Administrador" || (state.user.isOwner && (!o.isOwner || o.id === state.user.id || state.user.isPrimaryOwner)) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="link-action" type="button" data-edit-officer="${esc(o.id)}">Editar cadastro</button>
-            <button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>
-            ${o.active && !o.recoveryEmailConfirmed && o.email ? `<button class="link-action" type="button" data-recovery-email="${esc(o.id)}">Confirmar e-mail</button>` : ''}
+            ${!o.isOwner || o.id === state.user.id ? `<button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>` : ""}
+            ${(!o.isOwner || o.id === state.user.id) && o.active && !o.recoveryEmailConfirmed && o.email ? `<button class="link-action" type="button" data-recovery-email="${esc(o.id)}">Confirmar e-mail</button>` : ''}
             ${!o.isOwner ? `<button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
               ${o.active ? "Desativar" : o.pendingRegistration ? "Aprovar" : "Reativar"}
             </button>` : ""}
-            ${o.id !== state.user?.id ? `<button class="link-action danger" type="button" data-delete-officer="${esc(o.id)}">Excluir cadastro</button>` : ""}
+            ${!o.isOwner && o.id !== state.user.id ? `<button class="link-action danger" type="button" data-delete-officer="${esc(o.id)}">Excluir cadastro</button>` : ""}
           </div>` : ""}
         </td>
       </tr>
@@ -1385,12 +1381,18 @@
     $("ofPhone").value = officer?.phone || "";
     $("ofCompany").disabled = $("ofTeam").disabled = !isAdmin();
     $("ofRe").disabled = !isAdmin() || Boolean(officer?.isOwner);
-    $("ofRole").disabled = !state.user?.isOwner || Boolean(officer?.isOwner);
+    const roleField = $("ofRole");
+    roleField.querySelector('option[value="Proprietário"]')?.remove();
+    if (officer?.isOwner || (state.user?.isPrimaryOwner && officer?.active && !officer.mustChangePassword)) {
+      roleField.add(new Option("Proprietário","Proprietário"));
+    }
+    roleField.disabled = !state.user?.isOwner || Boolean(officer?.isPrimaryOwner) ||
+      (Boolean(officer?.isOwner) && !state.user?.isPrimaryOwner);
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
     $("ofTeam").value = officer ? officer.team : "ADM";
     if ($("ofCompany")) $("ofCompany").value = officer ? officer.companhia : "2ª Cia";
-    $("ofRole").value = officer ? officer.role : "Policial";
+    roleField.value = officer?.isOwner ? "Proprietário" : officer?.role || "Policial";
     $("ofPass").value = "";
 
     if (officer) {
@@ -2007,6 +2009,9 @@
         state.formValues = {};
         state.formBos = [];
         loadDraftForCurrentOp();
+      } else if ($("fOperation").value !== "RDA" && isDejemDelegadaTeam($("fTeam").value)) {
+        populateTeamOptions($("fTeam"),$("fCompany").value);
+        $("fTeam").value = "";
       }
       renderLaunchFormView();
     };
@@ -2234,12 +2239,14 @@
         email: ofEmail,
         team: $("ofTeam").value,
         company: $("ofCompany") ? $("ofCompany").value : undefined,
-        role: $("ofRole").value,
+        role: $("ofRole").value === "Proprietário" ? "Administrador" : $("ofRole").value,
+        isOwner: $("ofRole").value === "Proprietário",
         password: id ? undefined : $("ofPass").value
       };
       try {
-        const changedPermissions = isAdmin() && ["re","company","role","team"].some(field =>
-          payload[field] !== (field === "company" ? state.user.companhia : state.user[field]));
+        const changedPermissions = isAdmin() && (payload.isOwner !== state.user.isOwner ||
+          ["re","company","role","team"].some(field =>
+            payload[field] !== (field === "company" ? state.user.companhia : state.user[field])));
         if (id === state.user.id && !changedPermissions) {
           const res = await apiCall("saveProfile", payload);
           state.user = res.user;

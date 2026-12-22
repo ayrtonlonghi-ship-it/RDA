@@ -132,6 +132,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await b('submitLaunch',{registro:{...base,id:launch.id,values:{r51:4}},expectedVersion:1})).launch.responsavelTelefone,
     '5511900000001');
   await b('submitLaunch',{registro:{...base,id:launch.id},expectedVersion:1},409);
+  await b('submitLaunch',{registro:{...base,id:launch.id,operation:'MECS'},expectedVersion:2},403);
   assert.equal((await b('deleteLaunches',{ids:[launch.id]})).count,1);
   await b('restoreLaunch',{id:launch.id},403);
   stats = await a('getLaunchSummary',{month});
@@ -156,7 +157,12 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal(corrected.operation,'RDA');
   assert.equal(corrected.team,'DEJEM Noturna');
   assert.equal((await unauth('publicFindDejemDelegada',{...pub,correctionCode:code})).launch.version,2);
-  await db.prepare('UPDATE launches SET correction_expires=0 WHERE id=?').bind(submitted.id).run();
+  const reassigned = await a('submitLaunch',{registro:{...corrected,operation:'MECS',team:'ADM',area:'Área fictícia',
+    values:{r51:3,r8:8}},expectedVersion:2});
+  assert.equal(reassigned.launch.operation,'MECS');
+  assert.equal(reassigned.launch.responsavelRe,submitted.responsavelRe);
+  assert.deepEqual(reassigned.launch.values,{r51:3});
+  assert.equal((await a('listLaunches',{month:day.slice(0,7),company:pub.company,activity:'MECS'})).launches.some(row=>row.id===submitted.id),true);
   await unauth('publicFindDejemDelegada',{...pub,correctionCode:code},404);
 
   const daily = await a('exportDayXlsx',{date,company:'2ª Cia'});
@@ -234,6 +240,9 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   const moved = await employee('submitLaunch',{registro:{...base,id:coverage.launch.id,company:'3ª Cia'},expectedVersion:1});
   assert.equal(moved.launch.company,'3ª Cia');
   assert.equal((await a('listLaunches',{month,company:'3ª Cia'})).launches[0].id,coverage.launch.id);
+  const operation = await a('submitLaunch',{registro:{...moved.launch,operation:'MECS',location:'Local fictício',
+    area:'Área fictícia',startTime:'08:00',endTime:'12:00'},expectedVersion:2});
+  assert.equal(operation.launch.operation,'MECS');
   await employee('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
   await a('deleteOfficer',{id:admin.id,confirmationRe:admin.re},403);
   await a('deleteOfficer',{id,confirmationRe:admin.re},400);

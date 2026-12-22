@@ -132,6 +132,9 @@ export default {
       if (String(cause.message).includes('last_admin')) {
         return Response.json(error('Mantenha pelo menos um administrador ativo.','last_admin'),{status:409,headers});
       }
+      if (String(cause.message).includes('protected_owner')) {
+        return Response.json(error('O perfil deste proprietário está protegido.','protected_owner'),{status:409,headers});
+      }
       if (String(cause.message).includes('officer_deleted')) {
         return Response.json(error('Cadastro não encontrado.','officer_deleted'),{status:404,headers});
       }

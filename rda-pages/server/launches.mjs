@@ -2,6 +2,7 @@ const publicTeams = {
   DEJEM:{Matutino:'DEJEM Matutina',Vespertino:'DEJEM Vespertina',Noturno:'DEJEM Noturna'},
   DELEGADA:{Matutino:'DELEGADA MATUTINA',Vespertino:'DELEGADA VESPERTINA',Noturno:'DELEGADA NOTURNA'}
 };
+const publicTeamActivity = team => /^(DEJEM|DELEGADA)\b/i.exec(team || '')?.[1].toUpperCase();
 const boKeys = ['vehicle','ticket','nature','station','bopc'];
 const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
 const periodFormatter = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
@@ -110,6 +111,7 @@ async function storeLaunch(db,p,user) {
   if (target) {
     const prior = await db.prepare('SELECT * FROM launches WHERE id=? AND deleted=0').bind(target).first();
     const previous = prior && JSON.parse(prior.data);
+    let reclassified = false;
     if (!user) {
       if (!prior || prior.public_key !== credentials.key || prior.correction_hash !== credentials.hash ||
           !(prior.correction_expires > now)) throw correctionUnavailable();
@@ -119,12 +121,29 @@ async function storeLaunch(db,p,user) {
       if (!prior || (user.role !== ADMIN && (!owner || !(now-Date.parse(previous.createdAt)<86400000)))) {
         throw new ApiFault('Lançamento indisponível para edição.',404);
       }
+      if (user.role !== ADMIN && (launch.operation !== previous.operation ||
+          (publicTeamActivity(launch.team) && launch.team !== previous.team))) {
+        throw new ApiFault('Somente administradores podem alterar o tipo de atividade.',403);
+      }
       if (prior.public_key) {
-        for (const key of ['re','idEscala','nome','atividade','pelotao','origem','operation','team','routingVersion']) {
+        for (const key of ['re','idEscala','nome','atividade','pelotao','origem']) {
           launch[key] = previous[key];
         }
       }
-      checkInternal(launch,user,previous);
+      reclassified = launch.operation !== previous.operation ||
+        (launch.operation === 'RDA' && publicTeamActivity(launch.team) !== publicTeamActivity(previous.team));
+      if (reclassified && publicTeamActivity(launch.team) && launch.operation !== 'RDA') {
+        throw new ApiFault('Selecione a equipe da nova atividade.');
+      }
+      checkInternal(launch,user,reclassified ? null : previous);
+      if (reclassified) {
+        const allowed = schema.indicadoresEditaveis(launch.operation,launch.team);
+        launch.values = Object.fromEntries(Object.entries(launch.values).filter(([id])=>allowed.has(id)));
+        if (!schema.ATIVIDADES[launch.operation].hasOsNumber) launch.osNumber = '';
+      } else if (prior.public_key && launch.operation === 'RDA' && publicTeamActivity(launch.team)) {
+        launch.team = publicTeams[publicTeamActivity(launch.team)]?.[launch.shift] || launch.team;
+        launch.routingVersion = previous.routingVersion ?? launch.routingVersion;
+      }
     }
     const version = Number(previous.version) || 1;
     if (p.expectedVersion !== version) throw new ApiFault('O lançamento mudou. Abra a versão atual antes de corrigir.',409,'stale_launch');
@@ -133,10 +152,11 @@ async function storeLaunch(db,p,user) {
       responsavelRe:previous.responsavelRe, responsavelNome:previous.responsavelNome, protocolo:previous.protocolo,
       version:version+1
     });
-    const result = await db.prepare(`UPDATE launches SET day=?,data=?,updated_at=?,updated_by=?,search_text=?
+    const result = await db.prepare(`UPDATE launches SET day=?,data=?,updated_at=?,updated_by=?,search_text=?,
+      correction_expires=CASE WHEN ?=1 THEN 0 ELSE correction_expires END
       WHERE id=? AND deleted=0 AND data=? AND (?=1 OR correction_expires>?)`)
       .bind(launch.date,JSON.stringify(launch),dateTime,user?.id ?? null,launchSearch(launch),
-        target,prior.data,Number(Boolean(user)),now).run();
+        Number(reclassified && Boolean(prior.public_key)),target,prior.data,Number(Boolean(user)),now).run();
     if (!result.meta.changes) throw new ApiFault('O lançamento mudou. Abra a versão atual antes de corrigir.',409,'stale_launch');
     return ok({launch:user ? await authenticatedLaunchView(db,target) : launch,corrigido:true});
   }

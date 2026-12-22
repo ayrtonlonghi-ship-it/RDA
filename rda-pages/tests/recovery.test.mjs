@@ -52,7 +52,7 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
     await db.prepare(`INSERT INTO officers(id,re,name,email,company,team,role,password_hash,must_change_password,created_at,updated_at)
       VALUES(?,?,?,?,'2ª Cia','ADM',?,?,0,?,?)`).bind(uid,reg,'PESSOA FICTÍCIA',address,role,await passwordHash(password),now,now).run();
   }
-  await db.prepare('UPDATE officers SET is_owner=1 WHERE id=?').bind(adminId).run();
+  await db.prepare('UPDATE officers SET is_owner=1,is_primary_owner=1 WHERE id=?').bind(adminId).run();
   function client() {
     let cookie = '';
     return async (action, data={}, expected) => {
@@ -144,6 +144,17 @@ test('recuperação envia somente ao e-mail confirmado e consome o código uma v
   await otherAdmin('toggleOfficerActive',{id:adminId,active:false},403);
   await otherAdmin('adminResetPassword',{id:adminId,newPassword:temporary},403);
   await otherAdmin('saveOfficer',{...batch[0],team:'ADM',role:'Administrador'},403);
+  await otherAdmin('saveOfficer',{...batch[0],team:'ADM',role:'Administrador',isOwner:true},403);
+  await admin('saveOfficer',{...batch[1],team:'ADM',role:'Administrador',isOwner:true},200);
+  await otherAdmin('me',{},401);
+  const coOwner = (await otherAdmin('login',{re:batch[1].re,password:newPassword},200)).body.user;
+  assert.equal(coOwner.isOwner,true);
+  assert.equal(coOwner.isPrimaryOwner,false);
+  assert.equal((await admin('me',{},200)).body.user.isPrimaryOwner,true);
+  await otherAdmin('saveOfficer',{...batch[0],team:'ADM',role:'Administrador',isOwner:true},403);
+  await admin('saveOfficer',{...batch[1],team:'ADM',role:'Administrador',isOwner:false},200);
+  await otherAdmin('me',{},401);
+  assert.equal((await otherAdmin('login',{re:batch[1].re,password:newPassword},200)).body.user.isOwner,false);
   assert.equal(importedUser.mustChangePassword,false);
   assert.equal(importedUser.recoveryEmailConfirmed,true);
   await imported('listLaunches',{month:'2026-12'},200);

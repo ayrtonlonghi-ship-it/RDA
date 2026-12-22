@@ -73,9 +73,17 @@ try {
       await page.locator('#detailModal').waitFor();
       assert.equal(await page.locator('#mdlDownloadDay').count(),0);
       await page.locator('#mdlCopyWa').waitFor();
+      if (width === 1366) {
+        await page.locator('#mdlEdit').click();
+        const activity = page.locator('#fOperation');
+        assert.equal(await activity.isEnabled(),true);
+        await activity.selectOption('MECS');
+        assert.equal(await activity.inputValue(),'MECS');
+        await page.locator('#btnCancelEdit').click();
+      }
       assert.equal(await page.locator('#mdlFlagReview').count(),0);
       assert.equal(await page.locator('[data-view="auditoria"]').count(),0);
-      await page.locator('#detailModal [data-close-modal]').click();
+      if (await page.locator('#detailModal').isVisible()) await page.locator('#detailModal [data-close-modal]').click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth-innerWidth);
       if (overflow > 1) {
         console.log(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => [e,e.getBoundingClientRect()])
@@ -156,16 +164,23 @@ try {
         } finally {
           await firstLogin.close();
         }
+        const refreshed = page.waitForResponse(res =>
+          res.request().postData()?.includes('"listOfficers"') && res.ok());
+        await page.locator('#officerSearch').fill(importedRe);
+        await refreshed;
         const imported = page.locator('#officersBody tr').filter({hasText:importedRe});
+        await imported.getByText(/Trocar senha no login/).waitFor({state:'detached'});
         await imported.locator('a[href="https://wa.me/558187650100"]').waitFor();
         await imported.getByRole('button',{name:'Editar cadastro'}).click();
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
         assert.equal(await page.locator('#ofRole').inputValue(),'Policial');
+        assert.equal(await page.locator('#ofRole option[value="Proprietário"]').count(),1);
         assert.equal(await page.locator('#ofTeam').inputValue(),'');
         await page.locator('#officerModal [data-close-modal]').click();
         page.once('dialog',dialog=>dialog.accept(importedRe));
         await imported.getByRole('button',{name:'Excluir cadastro'}).click();
         await imported.waitFor({state:'detached'});
+        await page.locator('#officerSearch').fill('');
       }
       await page.locator('#btnOpenNewOfficer').waitFor();
       await page.locator('#btnOpenNewOfficer').click();

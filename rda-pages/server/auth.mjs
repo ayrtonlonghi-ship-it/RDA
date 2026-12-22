@@ -9,13 +9,13 @@ const EMAIL = /^[^\s@]+@policiamilitar\.sp\.gov\.br$/i;
 const authCookie = '__Host-rda-session';
 const normalizeRe = value => trim(value, 40).toUpperCase().replace(/^(\d{6})([0-9A-Z])$/, '$1-$2');
 const cookieHeader = (value, age) => `${authCookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
-const officerFields = 'id,re,name,war_name,rank,company,team,email,phone,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,is_owner,initial_re_password,registration_hash IS NOT NULL AS pending_registration';
+const officerFields = 'id,re,name,war_name,rank,company,team,email,phone,role,active,created_at,updated_at,last_access,must_change_password,recovery_email,is_owner,is_primary_owner,initial_re_password,registration_hash IS NOT NULL AS pending_registration';
 
 function officerView(row) {
   return {
     id:row.id, re:row.re, name:row.name, warName:row.war_name, rank:row.rank, companhia:row.company,
     team:row.team, email:row.email, phone:row.phone, role:row.role, active:Boolean(row.active),
-    isOwner:Boolean(row.is_owner), firstAccessPending:Boolean(row.initial_re_password),
+    isOwner:Boolean(row.is_owner), isPrimaryOwner:Boolean(row.is_primary_owner), firstAccessPending:Boolean(row.initial_re_password),
     mustChangePassword:Boolean(row.must_change_password), pendingRegistration:Boolean(row.pending_registration),
     recoveryEmailConfirmed:Boolean(row.recovery_email), createdAt:row.created_at,
     updatedAt:row.updated_at, lastAccess:row.last_access
@@ -262,9 +262,16 @@ async function officerAction(db,p,auth,headers) {
   if (action === 'saveOfficer') {
     const target = id ? await getOfficer(db,id) : null;
     const person = validOfficer(p,{previousRank:target?.rank});
+    if (p.isOwner !== undefined && typeof p.isOwner !== 'boolean') throw new ApiFault('Perfil de proprietário inválido.');
+    const nextOwner = p.isOwner ?? Boolean(target?.is_owner);
+    const ownerChanged = nextOwner !== Boolean(target?.is_owner);
     if ((!user.isOwner && (target?.role === ADMIN || person.role === ADMIN)) ||
-        (target?.is_owner && (person.re !== target.re || person.role !== ADMIN))) {
+        (target?.is_owner && (person.re !== target.re || (target.id !== user.id && !user.isPrimaryOwner))) ||
+        (target?.is_primary_owner && !nextOwner) || (ownerChanged && !user.isPrimaryOwner)) {
       throw new ApiFault('Somente o proprietário pode gerenciar administradores.',403,'protected_owner');
+    }
+    if (nextOwner && (person.role !== ADMIN || (ownerChanged && (!target?.active || target.must_change_password)))) {
+      throw new ApiFault('Selecione um cadastro ativo com senha pessoal para conceder o perfil Proprietário.',409);
     }
     if (target?.initial_re_password && person.role === ADMIN) {
       throw new ApiFault('O policial precisa trocar a senha inicial antes de receber acesso de administrador.',409);
@@ -290,9 +297,10 @@ async function officerAction(db,p,auth,headers) {
     const newInitialHash = target.initial_re_password && person.re !== target.re ? await passwordHash(person.re) : null;
     const changes = [
       db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,phone=coalesce(?,phone),
-        password_hash=coalesce(?,password_hash),updated_at=? WHERE id=? AND updated_at=? AND role=? RETURNING id`)
+        password_hash=coalesce(?,password_hash),updated_at=?,is_owner=?
+        WHERE id=? AND updated_at=? AND role=? AND is_owner=? RETURNING id`)
         .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,person.phone,
-          newInitialHash,now,id,target.updated_at,target.role),
+          newInitialHash,now,Number(nextOwner),id,target.updated_at,target.role,target.is_owner),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
         SELECT ?,'officer.update',id FROM officers WHERE id=? AND updated_at=?`).bind(user.id,id,now)
     ];
@@ -300,11 +308,11 @@ async function officerAction(db,p,auth,headers) {
       changes.push(db.prepare(`UPDATE launches SET officer_id=? WHERE officer_id IS NULL AND re=? AND public_key IS NULL
         AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=?)`).bind(id,target.re,id,now));
     }
-    if (target.re !== person.re || target.role !== person.role || target.company !== person.company) {
+    if (target.re !== person.re || target.role !== person.role || target.company !== person.company || ownerChanged) {
       changes.push(db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL
         AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=?)`).bind(Date.now(),id,id,now));
     }
-    if (target.role !== person.role) changes.push(db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
+    if (target.role !== person.role || ownerChanged) changes.push(db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
       SELECT ?,'officer.permissions',id FROM officers WHERE id=? AND updated_at=?`).bind(user.id,id,now));
     const [saved] = await db.batch(changes);
     if (!saved.results.length) throw new ApiFault('O cadastro foi alterado. Atualize a lista e tente novamente.',409);

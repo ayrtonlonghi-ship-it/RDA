@@ -250,9 +250,16 @@ window.RDA_SCHEMA = (() => {
     return avisos;
   }
 
+  function indicadoresEditaveis(operation, team) {
+    const fields = (ATIVIDADES[operation] || ATIVIDADES.RDA).sections.flatMap(section => section.fields);
+    const routed = operation === "RDA" && /^(DEJEM|DELEGADA)\b/i.test(team);
+    return new Set(fields.filter(field => !field.lockedInRda && !field.autoTotal &&
+      (!routed || DEJEM_DELEGADA_RDA_ALLOWED.has(field.id))).map(field => field.id));
+  }
+
   return {
     EQUIPES, POSTOS_PM, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento, normalizarTelefone
+    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento, normalizarTelefone, indicadoresEditaveis
   };
 })();
