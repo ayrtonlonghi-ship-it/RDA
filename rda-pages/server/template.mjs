@@ -38,9 +38,28 @@ function reportCells(date, columns, daily, monthlyTotal=false) {
   return cells;
 }
 
-// As colunas de operações usam as fórmulas do modelo e o valor calculado para leitores sem recálculo.
-function dailyOperationCell(row,value) {
-  return row === 9 || (row >= 57 && row <= 59) ? {value,retainFormula:true} : value;
+// Cada unidade tem três colunas no RDA e um bloco de largura própria em cada operação.
+function dailyOperationCell(row,value,unit=0) {
+  if (row === 9) {
+    const shiftTotal = column(5+4*unit)+'33';
+    return {value,formula:'SUM(DEJEM!'+shiftTotal+',DELEGADA!'+shiftTotal+')'};
+  }
+  const id = row === 7 ? 'op_quantidade' : 'r'+row;
+  if (!truckMetrics.includes(id)) return value;
+  const reportColumn = column(3+3*unit);
+  if (metricTotals[id]) {
+    const parts = metricTotals[id].map(part => reportColumn+part.slice(1));
+    return {value,formula:'SUM('+parts.join(',')+')'};
+  }
+  const references = [];
+  for (const [operation,total,ids] of operationSheets) {
+    const offset = ids.indexOf(id);
+    if (offset < 0) continue;
+    const width = total.charCodeAt(0)-66;
+    const sheet = operation === 'OPERAÇÃO DIVERSA' ? 'OPERAÇÃO DIVERSAS' : operation;
+    references.push("'"+sheet+"'!"+column(1+(unit+1)*width)+(6+offset));
+  }
+  return {value,formula:references.join('+')};
 }
 
 function dailyTotals(items) {
@@ -74,7 +93,7 @@ function battalionReportCells(period,groups) {
         const value = round(values.get(row) || 0);
         sums[part] += value;
         inputs[part].push(address);
-        cells.set(address,part === 1 ? dailyOperationCell(row,value) : value);
+        cells.set(address,part === 1 ? dailyOperationCell(row,value,index) : value);
         return address;
       });
       cells.set(column(4+3*index)+row,{value:round(maps.reduce((sum,values)=>sum+(values.get(row) || 0),0)),
@@ -98,7 +117,7 @@ function patchCells(source,cells) {
     if (formula && !formula.includes('#REF!')) {
       return '<c r="'+address+'"'+attrs.replace(/\s+t="[^"]*"/g,'')+'><f>'+formula+'</f><v>'+value.value+'</v></c>';
     }
-    return cellXml(address,attrs,value?.retainFormula && !value.formula ? value.value : value);
+    return cellXml(address,attrs,value);
   });
   for (const [address,value] of pending) {
     const row = /\d+$/.exec(address)[0];

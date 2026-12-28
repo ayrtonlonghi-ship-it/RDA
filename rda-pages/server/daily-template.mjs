@@ -3,6 +3,7 @@ const standardOperation = ['r61','r48','r49','r51','r52','r54','r55',...consecut
   ...consecutiveMetrics(38,46),...consecutiveMetrics(30,36)];
 const operationWithCount = ['op_quantidade',...standardOperation];
 const hazardousOperation = [...operationWithCount.slice(0,6),'r53',...operationWithCount.slice(6)];
+const truckMetrics = [...hazardousOperation,'r57','r58','r59'];
 const operationSheets = [
   ['FIM DA LINHA','H',['op_quantidade','r8','r61','r48','r49','r51','r52','r54','r55',
     ...consecutiveMetrics(62,65),'r41','r33','r91','r89','r106','r107','r108','r109','r111','r112','r113','r114kg',
@@ -10,7 +11,7 @@ const operationSheets = [
   ['MECS','H',operationWithCount],
   ['ODS','H',[...operationWithCount,'op_presos_alcoolemia']],
   ['CAVALO DE AÇO','H',operationWithCount],
-  ['CAMINHÃO','H',[...hazardousOperation,'r57','r58','r59']],
+  ['CAMINHÃO','H',truckMetrics],
   ['PRÓ-CARGA (VUC)','H',operationWithCount],
   ['PP - PRODUTOS PERIGOSOS','H',hazardousOperation],
   ['Event. Esportivos-Futebol, etc','I',standardOperation],
@@ -51,14 +52,14 @@ function operationCells(operation,total,ids,items,start=2) {
       const value = round(group.reduce((sum,item) => sum+reportValue(item,id),0));
       if (Object.hasOwn(metricTotals,id)) {
         const inputs = metricTotals[id].map(part => ids.indexOf(part)+6).filter(line => line >= 6);
-        if (inputs.length) cells.set(letter+row,{value,formula:'SUM('+inputs.map(line => letter+line).join(',')+')',retainFormula:true});
+        if (inputs.length) cells.set(letter+row,{value,formula:'SUM('+inputs.map(line => letter+line).join(',')+')',retainFormula:operation !== 'CAMINHÃO'});
       } else cells.set(letter+row,value);
     }
   }
   for (const [offset,id] of ids.entries()) {
     const row = offset+6;
     const value = round(items.reduce((sum,item) => sum+reportValue(item,id),0));
-    cells.set(totalColumn+row,{value,formula:'SUM('+addresses[0]+row+':'+addresses.at(-1)+row+')',retainFormula:true});
+    cells.set(totalColumn+row,{value,formula:'SUM('+addresses[0]+row+':'+addresses.at(-1)+row+')',retainFormula:operation !== 'CAMINHÃO'});
   }
   return cells;
 }

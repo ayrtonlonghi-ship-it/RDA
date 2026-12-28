@@ -91,3 +91,12 @@ for key, subtotal, total, turn, truck in [('2CIA','D','E','F','H'),('BTL','G','W
         assert int(report[total+str(row+22)].findtext('{*}v')) == expected
 _, totals = read_sheet(base/'visibilidade-MENSAL.xlsx',33)
 assert [int(totals['D'+str(r)].findtext('{*}v')) for r in (9,57,58,59)] == [9,5,6,7]
+
+_, report = read_sheet(base/'caminhoes.xlsx',1)
+_, trucks = read_sheet(base/'caminhoes.xlsx',6)
+for index, (source, dest) in enumerate(zip(['H','N','T','Z','AF','AL'],'DGJMPS')):
+    for line, row, first in [(10,51,1),(35,57,11),(36,58,21),(37,59,31)]:
+        cell = report[dest+str(row)]
+        assert f"'CAMINHÃO'!{source}{line}" in cell.findtext('{*}f')
+        assert int(cell.findtext('{*}v')) == int(trucks[source+str(line)].findtext('{*}v')) == first+index
+        assert int(report['W'+str(row)].findtext('{*}v')) == sum(range(first,first+6))

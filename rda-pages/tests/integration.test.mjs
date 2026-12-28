@@ -204,6 +204,16 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
     await writeFile('test-results/visibilidade-'+key+'.xlsx',workbook);
   }
 
+  const units = ['1ª Cia','2ª Cia','3ª Cia','4ª Cia','PTT','EM'];
+  const trucks = units.map((company,index) => ({
+    ...service,company,operation:'CAMINHÃO',
+    values:{r51:index+1,r57:index+11,r58:index+21,r59:index+31}
+  }));
+  const battalionModel = (await readFile('templates/RDA_MODELO_BTL.xlsx')).toString('base64');
+  await writeFile('test-results/caminhoes.xlsx',await assembleWorkbook({
+    period:date,company:'ALL',items:trucks,model:battalionModel
+  }));
+
   const cleanupTime = Date.now();
   const cutoff = cleanupTime - 30 * 86400000;
   const old = randomUUID(), recent = randomUUID(), active = randomUUID();
