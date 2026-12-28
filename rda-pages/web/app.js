@@ -1663,7 +1663,7 @@
       }
     }
     const csv = action.endsWith("Csv");
-    const worker = new Worker("/workbook.worker.js?v=d1-8",{type:"module"});
+    const worker = new Worker("/workbook.worker.js?v=d1-9",{type:"module"});
     try {
       const buffer = await new Promise((resolve,reject) => {
         worker.onmessage = ({data:response}) => response.error ? reject(new Error(response.error)) : resolve(response.workbook);

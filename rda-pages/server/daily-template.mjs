@@ -3,7 +3,7 @@ const standardOperation = ['r61','r48','r49','r51','r52','r54','r55',...consecut
   ...consecutiveMetrics(38,46),...consecutiveMetrics(30,36)];
 const operationWithCount = ['op_quantidade',...standardOperation];
 const hazardousOperation = [...operationWithCount.slice(0,6),'r53',...operationWithCount.slice(6)];
-const truckMetrics = [...hazardousOperation,'r57','r58','r59'];
+const truckMetrics = [...hazardousOperation.slice(0,9),'r57','r58','r59',...hazardousOperation.slice(9)];
 const operationSheets = [
   ['FIM DA LINHA','H',['op_quantidade','r8','r61','r48','r49','r51','r52','r54','r55',
     ...consecutiveMetrics(62,65),'r41','r33','r91','r89','r106','r107','r108','r109','r111','r112','r113','r114kg',

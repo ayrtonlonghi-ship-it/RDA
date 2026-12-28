@@ -207,12 +207,31 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   const units = ['1ª Cia','2ª Cia','3ª Cia','4ª Cia','PTT','EM'];
   const trucks = units.map((company,index) => ({
     ...service,company,operation:'CAMINHÃO',
-    values:{r51:index+1,r57:index+11,r58:index+21,r59:index+31}
+    values:{r51:index+1,r57:index+11,r58:index+21,r59:index+31,r62:index+41,r40:index+51,r32:index+61}
   }));
   const battalionModel = (await readFile('templates/RDA_MODELO_BTL.xlsx')).toString('base64');
   await writeFile('test-results/caminhoes.xlsx',await assembleWorkbook({
     period:date,company:'ALL',items:trucks,model:battalionModel
   }));
+
+  const points = [[20,10,5],[15,8,7],[12,6,4],[18,5,3],[10,2,3],[5,0,0]];
+  const services = units.flatMap((company,i) => {
+    const [regular,dejem,delegada] = points[i];
+    return [
+      {...service,company,operation:'RDA',values:{r9:regular-5}},
+      {...service,company,operation:'RDA',values:{r9:5}},
+      {...service,company,operation:'RDA',team:'DEJEM Matutina',routingVersion:1,values:{r9:dejem}},
+      {...service,company,operation:'RDA',team:'DELEGADA MATUTINA',values:{r9:delegada}},
+      trucks[i]
+    ];
+  });
+  for (const [company,key] of [['ALL','BTL'],[null,'MENSAL'],['2ª Cia','2CIA']]) {
+    const model = (await readFile('templates/RDA_MODELO_'+key+'.xlsx')).toString('base64');
+    const items = company === '2ª Cia' ? services.filter(item => item.company === company) : services;
+    await writeFile('test-results/pontos-'+key+'.xlsx',await assembleWorkbook({
+      period:company ? date : month,company,items,model
+    }));
+  }
 
   const cleanupTime = Date.now();
   const cutoff = cleanupTime - 30 * 86400000;

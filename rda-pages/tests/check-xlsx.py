@@ -85,18 +85,27 @@ for key, subtotal, total, turn, truck in [('2CIA','D','E','F','H'),('BTL','G','W
         _, shifts = read_sheet(path,tab)
         assert int(shifts[turn+'33'].findtext('{*}v')) == expected
     _, operation = read_sheet(path,6)
-    for row, expected in [(35,5),(36,6),(37,7)]:
+    for row, expected in [(15,5),(16,6),(17,7)]:
         assert int(operation[truck+str(row)].findtext('{*}v')) == expected
-        assert report[subtotal+str(row+22)].findtext('{*}f') == f"'CAMINHÃO'!{truck}{row}"
-        assert int(report[total+str(row+22)].findtext('{*}v')) == expected
+        assert report[subtotal+str(row+42)].findtext('{*}f') == f"'CAMINHÃO'!{truck}{row}"
+        assert int(report[total+str(row+42)].findtext('{*}v')) == expected
 _, totals = read_sheet(base/'visibilidade-MENSAL.xlsx',33)
 assert [int(totals['D'+str(r)].findtext('{*}v')) for r in (9,57,58,59)] == [9,5,6,7]
 
 _, report = read_sheet(base/'caminhoes.xlsx',1)
 _, trucks = read_sheet(base/'caminhoes.xlsx',6)
 for index, (source, dest) in enumerate(zip(['H','N','T','Z','AF','AL'],'DGJMPS')):
-    for line, row, first in [(10,51,1),(35,57,11),(36,58,21),(37,59,31)]:
+    for line, row, first in [(10,51,1),(15,57,11),(16,58,21),(17,59,31),(18,62,41),(24,40,51),(33,32,61)]:
         cell = report[dest+str(row)]
         assert f"'CAMINHÃO'!{source}{line}" in cell.findtext('{*}f')
         assert int(cell.findtext('{*}v')) == int(trucks[source+str(line)].findtext('{*}v')) == first+index
         assert int(report['W'+str(row)].findtext('{*}v')) == sum(range(first,first+6))
+
+_, cia = read_sheet(base/'pontos-2CIA.xlsx',1)
+_, btl = read_sheet(base/'pontos-BTL.xlsx',1)
+assert [int(cia[c+'9'].findtext('{*}v')) for c in 'CDE'] == [15,15,30]
+assert [int(btl[c+'9'].findtext('{*}v')) for c in 'UVW'] == [80,53,133]
+for tab in (19,33):
+    _, monthly_cells = read_sheet(base/'pontos-MENSAL.xlsx',tab)
+    assert [int(monthly_cells[c+'9'].findtext('{*}v')) for c in 'CDEFGHI'] == [35,30,22,26,15,5,133]
+    assert int(monthly_cells['E59'].findtext('{*}v')) == 33

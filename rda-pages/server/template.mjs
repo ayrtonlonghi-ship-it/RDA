@@ -62,6 +62,14 @@ function dailyOperationCell(row,value,unit=0) {
   return {value,formula:references.join('+')};
 }
 
+// Os registros antigos de serviço extra guardavam a visibilidade junto com o RDA.
+function routeVisibility(item) {
+  if (item.operation !== 'RDA' || item.routingVersion === 1 || !item.values?.r9 ||
+      reportOperation(item) === 'RDA') return [item];
+  const {r9,...values} = item.values;
+  return [{...item,values},{company:item.company,shift:item.shift,operation:reportOperation(item),values:{r9}}];
+}
+
 function dailyTotals(items) {
   const rda = [];
   const operations = [];
@@ -164,14 +172,15 @@ async function fillTemplate(period,company,items,model) {
   };
   if (company) {
     const battalion = company === 'ALL' || company === 'EM';
-    const groups = battalion ? reportUnits.map(unit => items.filter(item => item.company === unit)) : [items];
+    const routed = items.flatMap(routeVisibility);
+    const groups = battalion ? reportUnits.map(unit => routed.filter(item => item.company === unit)) : [routed];
     const sections = battalion ? reportUnits.map((unit,i) => policeReportLines(unit,groups[i])) : [policeReportLines(company,items)];
-    const report = battalion ? battalionReportCells(period,groups) : reportCells(period,dailyTotals(items),true);
+    const report = battalion ? battalionReportCells(period,groups) : reportCells(period,dailyTotals(routed),true);
     const bo = new Map(sections.flatMap(section => [...section.rows]));
     policeOverflow = sections.some(section => section.overflow);
     await update(sheetName(1),source => bo.size ? patchPoliceReports(source,bo,report,wrapStyle) : patchCells(source,report));
     for (const [index,[operation,total,ids]] of operationSheets.entries()) {
-      const selected = items.filter(item => reportOperation(item) === operation &&
+      const selected = routed.filter(item => reportOperation(item) === operation &&
         (item.operation !== 'RDA' || item.routingVersion === 1));
       if (selected.length) {
         const cells = battalion ? battalionOperationCells(operation,total,ids,reportUnits.map(unit =>
