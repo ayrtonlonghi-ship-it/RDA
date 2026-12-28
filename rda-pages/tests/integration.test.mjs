@@ -319,7 +319,12 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('listServiceOrders',{start:range.end,end:range.start},400);
   const serviceOrder = {...base,date:range.start,operation:'OS - Ordens de Serviço',osNumber:'615/03/26',
     area:'Área fictícia',startTime:'08:00',endTime:'10:00',values:{r61:12}};
-  const created = await a('submitLaunch',{registro:serviceOrder,requestKey:randomUUID()});
+  for (const osNumber of ['SEM NÚMERO','680/03','680/03/26 - NATAL','1BPTRAN-680/03/26','21787658']) {
+    await a('submitLaunch',{registro:{...serviceOrder,osNumber},requestKey:randomUUID()},400);
+  }
+  const created = await a('submitLaunch',{registro:{...serviceOrder,osNumber:'6150326'},requestKey:randomUUID()});
+  assert.equal(created.launch.osNumber,'615/03/26');
+  assert.equal((await a('listLaunches',{month:'2025-12',search:'615/03/26'})).total,1);
   const orders = await a('listServiceOrders',range);
   assert.deepEqual(orders.items.map(item=>item.id),[created.launch.id]);
   await a('deleteLaunch',{id:created.launch.id,expectedVersion:1});

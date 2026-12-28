@@ -66,6 +66,9 @@ try {
       await page.locator('#btnLogin').click();
       await summary;
       await page.locator('#view-resumo-mensal').waitFor();
+      const numbers = await page.evaluate(() => ['1BPTRAN-680/03/26','680/03/23','552/03/26 - NATAL COCA COLA',
+        'SEM NÚMERO','680/03/26 e 552/03/26','0070326'].map(window.RDA_SCHEMA.numeroOSAnterior));
+      assert.deepEqual(numbers,['680/03/26','680/03/23','552/03/26','','','007/03/26']);
       await page.locator('#rmRecentBody tr').first().waitFor();
       assert.equal(await page.locator('.rda-carousel-controls').count(),0);
       const detailsLink = page.locator('#rmRecentBody').getByRole('button',{name:/ver detalhes/i}).first();

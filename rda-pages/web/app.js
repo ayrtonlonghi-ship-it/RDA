@@ -205,6 +205,7 @@
   function clearSession() {
     orders.clear();
     state.user = null;
+    editingOrder = false;
     state.launches = [];
     state.recent = [];
     state.monthly = [];
@@ -659,6 +660,7 @@
     tbody.innerHTML = list.map(item => {
       const k = computeLaunchKpis(item);
       const metaSub = `${item.company || "2ª Cia"} · ${launchActivity(item)} · ${item.shift}${item.deleted ? " · Excluído" : ""}`;
+      const order = SCHEMA.ATIVIDADES[item.operation]?.hasOsNumber ? " · OS "+(item.osNumber || "a conferir") : "";
       const respSub = `${item.responsavelRe} · ${formatDateTimeBr(item.updatedAt || item.createdAt)}`;
       const deletable = canDeleteLaunch(item);
       const checked = state.selectedLaunchIds.has(item.id) ? "checked" : "";
@@ -671,7 +673,7 @@
           ${checkCell}
           <td>
             <div class="cell-main">${esc(formatDateBr(item.date))}</div>
-            <div class="cell-sub">${esc(metaSub)}</div>
+            <div class="cell-sub">${esc(metaSub + order)}</div>
           </td>
           <td>${esc(launchTeamLabel(item) || "—")}</td>
           <td>
@@ -681,6 +683,7 @@
           <td><strong>${formatInt(k.autuacoes)}</strong></td>
           <td>${launchStatusHtml(item)}${warnings ? '<span class="pill-badge amber launch-warning-badge">Conferir preenchimento</span>' : ''}</td>
           <td style="text-align:right;">
+            ${selectable && isAdmin() && !item.deleted ? `<button type="button" class="link-action" data-edit-launch="${esc(item.id)}">Editar</button> · ` : ""}
             <button class="link-action" type="button" data-detail-id="${esc(item.id)}">Ver detalhes</button>
           </td>
         </tr>
@@ -778,7 +781,10 @@
   }
 
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
+  let editingOrder = false;
   function startNewLaunch() {
+    editingOrder = false;
+    $("osOriginal").textContent = "";
     try {
     state.editingLaunch = null;
     state.formValues = {};
@@ -816,6 +822,7 @@
   }
 
   function startEditLaunch(launch) {
+    editingOrder = state.view === "ordens";
     state.editingLaunch = launch;
     state.formValues = { ...(launch.values || {}) };
     state.formBos = (launch.bo || []).map(b => ({ ...b }));
@@ -841,7 +848,10 @@
     $("fEndTime").value = launch.endTime || "";
     $("fLocation").value = launch.location || "";
     $("fArea").value = launch.area || "";
-    $("fOsNumber").value = launch.osNumber || "";
+    const number = SCHEMA.numeroOSAnterior(launch.osNumber);
+    $("fOsNumber").value = number;
+    $("osOriginal").textContent = launch.osNumber && launch.osNumber !== number
+      ? "Preenchimento anterior: "+launch.osNumber : "";
     $("fNotes").value = launch.notes || "";
     $("metricSearch").value = "";
 
@@ -1136,7 +1146,10 @@
     }
 
     if (cfg && op !== "RDA" && !cfg.requiresShift3) {
-      if (cfg.hasOsNumber && !$("fOsNumber").value.trim()) return "Informe o número da Ordem de Serviço.";
+      if (cfg.hasOsNumber && !SCHEMA.numeroOS($("fOsNumber").value)) {
+        $("fOsNumber").focus();
+        return "Informe a OS no formato 680/03/26. Use Observações para a descrição.";
+      }
       if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
       if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
       if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
@@ -2001,6 +2014,11 @@
 
     // Ver detalhes (delegado para tabelas)
     document.addEventListener("click", (e) => {
+      const edit = e.target.closest("[data-edit-launch]");
+      if (edit && isAdmin()) {
+        const item = state.launches.find(row => row.id === edit.dataset.editLaunch && !row.deleted);
+        if (item) startEditLaunch(item);
+      }
       const btn = e.target.closest("[data-detail-id]");
       if (btn) openDetailModal(btn.dataset.detailId);
       const closeTarget = e.target.closest("[data-close-modal]");
@@ -2039,6 +2057,16 @@
         $("fTeam").value = "";
       }
       renderLaunchFormView();
+    };
+    $("fOsNumber").oninput = event => {
+      const input = event.target;
+      const number = SCHEMA.numeroOS(input.value);
+      if (number && input.value !== number) input.value = number;
+      else if (/^\d{4,6}$/.test(input.value) && input.selectionStart === input.value.length) {
+        input.value = input.value.replace(/^(\d{3})(\d{1,2})(\d?)$/,(_,a,b,c) => a+"/"+b+(c ? "/"+c : ""));
+      } else if (/^\d{3}\/\d{3}$/.test(input.value)) {
+        input.value = input.value.slice(0,6)+"/"+input.value.slice(6);
+      }
     };
     ["fDate", "fShift", "fStartTime", "fEndTime", "fLocation", "fArea", "fOsNumber", "fNotes"].forEach(id => {
       $(id).addEventListener("input", saveDraft);
@@ -2114,7 +2142,8 @@
 
     $("btnCancelEdit").onclick = () => {
       state.editingLaunch = null;
-      setView("lancamentos");
+      setView(editingOrder ? "ordens" : "lancamentos");
+      editingOrder = false;
     };
 
     $("launchForm").onsubmit = async (e) => {
@@ -2131,7 +2160,12 @@
       const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
 
       const btn = $("btnSubmitLaunch");
-      if (btn.disabled || !confirm("Confirma o envio dos dados do serviço?")) return;
+      const osNumber = SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : "";
+      const differentYear = osNumber && osNumber.slice(-2) !== $("fDate").value.slice(2,4);
+      const question = differentYear
+        ? "O ano da OS "+osNumber+" é diferente do ano do serviço. Confirma o envio com esse número?"
+        : "Confirma o envio dos dados do serviço?";
+      if (btn.disabled || !confirm(question)) return;
       btn.disabled = true;
       btn.textContent = "Enviando...";
 
@@ -2149,7 +2183,7 @@
           endTime: $("fEndTime").value,
           location: $("fLocation").value.trim(),
           area: $("fArea").value.trim(),
-          osNumber: $("fOsNumber").value.trim(),
+          osNumber,
           notes: $("fNotes").value.trim(),
           bo: cleanBo,
           routingVersion: isDejemOrDelegadaRda ? 1 : undefined,
@@ -2162,6 +2196,13 @@
         state.requestKey = null;
         clearDraftForCurrentOp();
         state.editingLaunch = null;
+        if (editingOrder) {
+          editingOrder = false;
+          orders.select(osNumber);
+          toast("Lançamento atualizado.");
+          setView("ordens");
+          return;
+        }
         const mesEnviado = payload.date.slice(0, 7);
         if (mesEnviado !== state.month) state.launches = [];
         state.month = mesEnviado;
@@ -2387,7 +2428,7 @@
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
     orders = window.createOrdersView({$,esc,num,formatDateBr,formatInt,whatsappContact,collectPages,
-      downloadWorkbook,toast,refresh:refreshAllData,canRead:() => Boolean(state.user?.isOwner && state.view === "ordens")});
+      downloadWorkbook,toast,editLaunch:startEditLaunch,refresh:refreshAllData,canRead:() => Boolean(state.user?.isOwner && state.view === "ordens")});
     bindEvents();
     clearSession();
     try {

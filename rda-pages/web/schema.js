@@ -250,6 +250,20 @@ window.RDA_SCHEMA = (() => {
     return avisos;
   }
 
+  function numeroOS(value) {
+    const text = String(value ?? "").trim().replace(/\s*\/\s*/g,"/");
+    if (/^\d{7}$/.test(text)) return text.slice(0,3)+"/"+text.slice(3,5)+"/"+text.slice(5);
+    return /^\d{3}\/\d{2}\/\d{2}$/.test(text) ? text : "";
+  }
+
+  function numeroOSAnterior(value) {
+    const exact = numeroOS(value);
+    if (exact) return exact;
+    const text = String(value ?? "").replace(/\s*\/\s*/g,"/");
+    const matches = text.match(/(?<![\d/])\d{3}\/\d{2}\/\d{2}(?![\d/])/g);
+    return matches?.length === 1 ? matches[0] : "";
+  }
+
   function indicadoresEditaveis(operation, team) {
     const fields = (ATIVIDADES[operation] || ATIVIDADES.RDA).sections.flatMap(section => section.fields);
     const routed = operation === "RDA" && /^(DEJEM|DELEGADA)\b/i.test(team);
@@ -260,6 +274,6 @@ window.RDA_SCHEMA = (() => {
   return {
     EQUIPES, POSTOS_PM, TURNOS, ATIVIDADE_CORES, TOTAIS, COMPANHIAS, EQUIPES_POR_COMPANHIA, equipesDaCompanhia,
     DEJEM_DELEGADA_RDA_ALLOWED, METRICS: M, ATIVIDADES,
-    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento, normalizarTelefone, indicadoresEditaveis
+    ACTIVITY_ORDER: Object.keys(ATIVIDADES), avisosLancamento, normalizarTelefone, indicadoresEditaveis, numeroOS, numeroOSAnterior
   };
 })();

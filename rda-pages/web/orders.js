@@ -1,6 +1,6 @@
 "use strict";
 window.createOrdersView = function createOrdersView({
-  $,esc,num,formatDateBr,formatInt,whatsappContact,collectPages,downloadWorkbook,toast,refresh,canRead
+  $,esc,num,formatDateBr,formatInt,whatsappContact,collectPages,downloadWorkbook,toast,editLaunch,refresh,canRead
 }) {
   const schema = window.RDA_SCHEMA;
   const sections = schema.ATIVIDADES["OS - Ordens de Serviço"].sections;
@@ -39,7 +39,7 @@ window.createOrdersView = function createOrdersView({
   }
 
   function orderNumber(value) {
-    return String(value || "").trim().toUpperCase().replace(/\s*\/\s*/g,"/").replace(/\s+/g," ");
+    return schema.numeroOSAnterior(value) || String(value || "").trim().toUpperCase().replace(/\s*\/\s*/g,"/").replace(/\s+/g," ");
   }
 
   async function load(newMonth,current) {
@@ -99,7 +99,7 @@ window.createOrdersView = function createOrdersView({
     return values.map(v => "<td>"+(typeof v === "number" ? formatInt(v) : esc(v))+"</td>").join("");
   }
 
-  const orderLabel = key => key ? "OS "+key : "Sem número de OS";
+  const orderLabel = key => schema.numeroOS(key) ? "OS "+key : "Conferir · "+(key || "Sem número de OS");
   const countLabel = n => n+(n === 1 ? " lançamento" : " lançamentos");
 
   function render() {
@@ -119,8 +119,10 @@ window.createOrdersView = function createOrdersView({
     if (!groups.has(selected)) selected = groups.keys().next().value;
     const rows = [...groups].map(([key,entries]) => {
       const active = key === selected;
+      const checkYear = schema.numeroOS(key) && entries.some(item => item.date.slice(2,4) !== key.slice(-2));
+      const label = orderLabel(key)+(checkYear ? " · Conferir ano" : "");
       return '<tr data-order="'+esc(key)+'" class="'+(active ? "os-selected" : "")+'">'+
-        cells([orderLabel(key),entries.length,...measures(entries)])+
+        cells([label,entries.length,...measures(entries)])+
         '<td><button type="button" class="link-action">'+(active ? "Em detalhe ↓" : "Ver detalhes ›")+"</button></td></tr>";
     });
     $("osSummary").innerHTML = table(["Ordem de serviço","Lançamentos",...headings,"Ação"],rows.join(""));
@@ -141,15 +143,24 @@ window.createOrdersView = function createOrdersView({
       return;
     }
     const single = mode === 2;
-    const headers = single ? ["Responsável",...headings] : [mode === 0 ? "Companhia" : "Data","Lançamentos",...headings];
+    const headers = single ? ["Responsável","Ação",...headings] : [mode === 0 ? "Companhia" : "Data","Lançamentos",...headings];
     const body = single ? items.map(item =>
       "<tr><td>"+whatsappContact(item.responsavelTelefone,item.responsavelNome || item.responsavelRe)+
       '<div class="cell-sub">'+esc([formatDateBr(item.date),item.company,item.team,item.shift].filter(Boolean).join(" · "))+
-      "</div></td>"+cells(measures([item]))+"</tr>").join("") :
+      '</div><div class="cell-sub">'+esc(item.osNumber || "Sem número")+'</div></td>'+
+      '<td><button type="button" class="link-action" data-os-edit="'+esc(item.id)+'">Editar</button></td>'+
+      cells(measures([item]))+"</tr>").join("") :
       breakdown(items,mode === 0 ? "company" : "date").map(row => "<tr>"+cells(row)+"</tr>").join("");
-    const footer = "<tr>"+cells(["Total da OS",...(single ? [] : [items.length]),...measures(items)])+"</tr>";
+    const footer = "<tr>"+cells(["Total da OS",...(single ? [""] : [items.length]),...measures(items)])+"</tr>";
     $("osRows").innerHTML = table(headers,body,footer);
   }
+
+  $("osRows").onclick = event => {
+    const button = event.target.closest("[data-os-edit]");
+    if (!button || !canRead()) return;
+    const item = groups.get(selected)?.find(row => row.id === button.dataset.osEdit);
+    if (item) editLaunch(item);
+  };
 
   $("osExcel").onclick = async () => {
     const items = groups.get(selected);
@@ -199,5 +210,9 @@ window.createOrdersView = function createOrdersView({
     resetDates();
     refresh();
   };
-  return {clear,load};
+  function select(number) {
+    selected = number;
+    $("osSearch").value = "";
+  }
+  return {clear,load,select};
 };

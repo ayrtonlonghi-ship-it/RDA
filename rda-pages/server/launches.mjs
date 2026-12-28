@@ -70,6 +70,10 @@ function checkInternal(launch,user,previous) {
   if (!cfg || (!schema.equipesDaCompanhia(launch.company).includes(launch.team) && launch.team !== previous?.team)) {
     throw new ApiFault('Confira a atividade e a equipe do serviço.');
   }
+  if (cfg.hasOsNumber) {
+    launch.osNumber = schema.numeroOS(launch.osNumber);
+    if (!launch.osNumber) throw new ApiFault('Informe a OS no formato 680/03/26. Coloque a descrição em Observações.');
+  }
   if (launch.operation !== 'RDA' && !cfg.requiresShift3 &&
       (!(cfg.hasOsNumber ? launch.osNumber : launch.location) || !launch.area || !launch.startTime || !launch.endTime)) {
     throw new ApiFault('Preencha a identificação, a área e os horários da operação.');
