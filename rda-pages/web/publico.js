@@ -22,7 +22,7 @@
   //   aba "RDA" -> aba RDA, coluna da equipe (DEJEM/DELEGADA + turno)
   //   aba "OP"  -> aba DEJEM ou DELEGADA, coluna do turno
   const PUB_SECTIONS = [
-    { key: "prod", title: "Produtividade", aba: "RDA", ids: ["r9"] },
+    { key: "prod", title: "Produtividade", aba: "OP", ids: ["r9"] },
     { key: "forca", title: "Mapa Força", aba: "RDA", ids: ["r15", "r16"] },
     { key: "remocao", title: "Remoção de veículos", aba: "OP", ids: range(30, 35), gate: "r48" },
     { key: "fiscveic", title: "Fiscalização de Veículos", aba: "OP", ids: range(38, 45), gate: "r48" },

@@ -191,6 +191,19 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await writeFile('test-results/diaria-bo-volume.xlsx',await assembleWorkbook({period:date,company:'2ª Cia',
     items:crowdedBo,model:dailyModel}));
 
+  const service = {...base,company:'2ª Cia',shift:'Matutino'};
+  const visibility = [
+    {...service,operation:'RDA',values:{r9:2}},
+    {...service,operation:'RDA',team:'DEJEM Matutina',routingVersion:1,values:{r9:3}},
+    {...service,operation:'DELEGADA',shift:'Noturno',values:{r9:4}},
+    {...service,operation:'CAMINHÃO',values:{r57:5,r58:6,r59:7,r45:99}}
+  ];
+  for (const [unit,key] of [['2ª Cia','2CIA'],['ALL','BTL'],[null,'MENSAL']]) {
+    const model = (await readFile('templates/RDA_MODELO_'+key+'.xlsx')).toString('base64');
+    const workbook = await assembleWorkbook({period:unit ? date : month,company:unit,items:visibility,model});
+    await writeFile('test-results/visibilidade-'+key+'.xlsx',workbook);
+  }
+
   const cleanupTime = Date.now();
   const cutoff = cleanupTime - 30 * 86400000;
   const old = randomUUID(), recent = randomUUID(), active = randomUUID();

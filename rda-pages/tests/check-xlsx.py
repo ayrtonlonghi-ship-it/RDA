@@ -74,3 +74,20 @@ _,full_bo = read_sheet(overflow,26)
 assert full_bo['C601'].findtext('.//{*}t') == 'L12 · OCORRÊNCIA-599'
 check(base/'amostra-3200.xlsx',34,43)
 print('XLSX: CRC, XML, estrutura, células mescladas, BO, MECS e fórmulas e valores do resumo conferidos.')
+
+for key, subtotal, total, turn, truck in [('2CIA','D','E','F','H'),('BTL','G','W','J','N')]:
+    path = base/f'visibilidade-{key}.xlsx'
+    _, report = read_sheet(path,1)
+    assert report[subtotal+'9'].findtext('{*}f') == f'SUM(DEJEM!{turn}33,DELEGADA!{turn}33)'
+    assert int(report[subtotal+'9'].findtext('{*}v')) == 7
+    assert int(report[total+'9'].findtext('{*}v')) == 9
+    for tab, expected in [(13,3),(14,4)]:
+        _, shifts = read_sheet(path,tab)
+        assert int(shifts[turn+'33'].findtext('{*}v')) == expected
+    _, operation = read_sheet(path,6)
+    for row, expected in [(35,5),(36,6),(37,7)]:
+        assert int(operation[truck+str(row)].findtext('{*}v')) == expected
+        assert report[subtotal+str(row+22)].findtext('{*}f') == f"'CAMINHÃO'!{truck}{row}"
+        assert int(report[total+str(row+22)].findtext('{*}v')) == expected
+_, totals = read_sheet(base/'visibilidade-MENSAL.xlsx',33)
+assert [int(totals['D'+str(r)].findtext('{*}v')) for r in (9,57,58,59)] == [9,5,6,7]

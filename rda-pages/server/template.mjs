@@ -31,11 +31,16 @@ function reportCells(date, columns, daily, monthlyTotal=false) {
       const col = daily ? ['C','D'][index] : monthlyColumns[index];
       const value = round(values.get(row) || 0);
       sum += value;
-      cells.set(col+row,monthlyTotal ? {value,formula:"SUM('01:31'!"+col+row+')'} : value);
+      cells.set(col+row,monthlyTotal ? {value,formula:"SUM('01:31'!"+col+row+')'} : daily && index === 1 ? dailyOperationCell(row,value) : value);
     }
     cells.set(total+row,{value:round(sum),formula:'SUM('+first+row+':'+last+row+')'});
   }
   return cells;
+}
+
+// As colunas de operações usam as fórmulas do modelo e o valor calculado para leitores sem recálculo.
+function dailyOperationCell(row,value) {
+  return row === 9 || (row >= 57 && row <= 59) ? {value,retainFormula:true} : value;
 }
 
 function dailyTotals(items) {
@@ -69,10 +74,10 @@ function battalionReportCells(period,groups) {
         const value = round(values.get(row) || 0);
         sums[part] += value;
         inputs[part].push(address);
-        cells.set(address,value);
+        cells.set(address,part === 1 ? dailyOperationCell(row,value) : value);
         return address;
       });
-      cells.set(column(4+3*index)+row,{value:round(addresses.reduce((sum,cell)=>sum+cells.get(cell),0)),
+      cells.set(column(4+3*index)+row,{value:round(maps.reduce((sum,values)=>sum+(values.get(row) || 0),0)),
         formula:'SUM('+addresses.join(':')+')'});
     }
     for (const [part,addresses] of inputs.entries()) {
@@ -93,7 +98,7 @@ function patchCells(source,cells) {
     if (formula && !formula.includes('#REF!')) {
       return '<c r="'+address+'"'+attrs.replace(/\s+t="[^"]*"/g,'')+'><f>'+formula+'</f><v>'+value.value+'</v></c>';
     }
-    return cellXml(address,attrs,value);
+    return cellXml(address,attrs,value?.retainFormula && !value.formula ? value.value : value);
   });
   for (const [address,value] of pending) {
     const row = /\d+$/.exec(address)[0];

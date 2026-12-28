@@ -10,18 +10,18 @@ const operationSheets = [
   ['MECS','H',operationWithCount],
   ['ODS','H',[...operationWithCount,'op_presos_alcoolemia']],
   ['CAVALO DE AÇO','H',operationWithCount],
-  ['CAMINHÃO','H',hazardousOperation],
+  ['CAMINHÃO','H',[...hazardousOperation,'r57','r58','r59']],
   ['PRÓ-CARGA (VUC)','H',operationWithCount],
   ['PP - PRODUTOS PERIGOSOS','H',hazardousOperation],
   ['Event. Esportivos-Futebol, etc','I',standardOperation],
   ['Show','I',standardOperation],
   ['Manifestações','I',standardOperation],
   ['OS - Ordens de Serviço','I',standardOperation],
-  ['DEJEM','F',standardOperation],
-  ['DELEGADA','F',standardOperation],
+  ['DEJEM','F',[...standardOperation,'r9']],
+  ['DELEGADA','F',[...standardOperation,'r9']],
   ['OPERAÇÃO DIVERSA','I',standardOperation]
 ];
-const publicOperationIds = new Set(['r48','r49','r51','r52','r54','r55','r61','r62','r63','r64','r65',
+const publicOperationIds = new Set(['r9','r48','r49','r51','r52','r54','r55','r61','r62','r63','r64','r65',
   ...consecutiveMetrics(30,46)]);
 const policeBoRows = {'1ª Cia':[119,130],'2ª Cia':[132,143],'3ª Cia':[145,155],'4ª Cia':[157,168],PTT:[170,181],EM:[183,193]};
 const reportOperation = item => item.operation === 'RDA' ? (/^(DEJEM|DELEGADA)\b/i.exec(item.team || '')?.[1].toUpperCase() || 'RDA') : item.operation;
