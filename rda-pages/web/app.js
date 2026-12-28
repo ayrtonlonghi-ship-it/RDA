@@ -203,6 +203,7 @@
 
   // ===== SESSÃO E AUTENTICAÇÃO =====
   function clearSession() {
+    orders.clear();
     state.user = null;
     state.launches = [];
     state.recent = [];
@@ -304,6 +305,8 @@
 
   function applyRoleVisibility() {
     const admin = isAdmin();
+    $("ordersNav").classList.toggle("hidden",!state.user?.isOwner);
+    if (!state.user?.isOwner) orders.clear();
     document.querySelectorAll(".admin-only").forEach(el => {
       el.classList.toggle("hidden", !admin);
     });
@@ -371,6 +374,8 @@
           state.officers = officers;
           renderOfficers();
         }
+      } else if (view === "ordens" && state.user.isOwner) {
+        await orders.load(state.month,current);
       } else if (view === "planilhas") {
         const company = state.dailyCompany || state.user.companhia;
         const [daily,monthly] = await Promise.all([
@@ -390,6 +395,7 @@
 
   // ===== NAVEGAÇÃO =====
   function setView(viewName) {
+    if (viewName === "ordens" && !state.user?.isOwner) return;
     if (ADMIN_VIEWS.has(viewName) && !isAdmin()) {
       toast("Acesso restrito ao Administrador.");
       return;
@@ -440,7 +446,7 @@
 
   function populateCompanySelects() {
     const comps = listaCompanhias();
-    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany"];
+    const compSelects = ["rmFilterCompany", "rgFilterCompany", "lcFilterCompany", "officerCompany", "osCompany"];
     compSelects.forEach(id => {
       const sel = $(id);
       if (!sel) return;
@@ -1645,25 +1651,34 @@
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  async function downloadReport(action,params) {
+  async function collectPages(action,params,current = () => true) {
     let first = await apiCall(action,{...params,paged:true});
     for (let attempt=0; ; attempt++) {
       try {
         const items = first.items;
         let cursor = first.next;
         while (cursor) {
+          if (!current()) return;
           const page = await apiCall(action,{...params,paged:true,cursor,revision:first.revision});
           items.push(...page.items);
           cursor = page.next;
         }
-        break;
+        return first;
       } catch (error) {
         if (error.code !== "export_changed" || attempt > 0) throw error;
+        if (!current()) return;
         first = await apiCall(action,{...params,paged:true});
       }
     }
-    const csv = action.endsWith("Csv");
-    const worker = new Worker("/workbook.worker.js?v=d1-9",{type:"module"});
+  }
+
+  async function downloadReport(action,params) {
+    const data = await collectPages(action,params);
+    return downloadWorkbook(data,action.endsWith("Csv"));
+  }
+
+  async function downloadWorkbook(first,csv=false) {
+    const worker = new Worker("/workbook.worker.js?v=d1-10",{type:"module"});
     try {
       const buffer = await new Promise((resolve,reject) => {
         worker.onmessage = ({data:response}) => response.error ? reject(new Error(response.error)) : resolve(response.workbook);
@@ -2371,6 +2386,8 @@
 
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
+    orders = window.createOrdersView({$,esc,num,formatDateBr,formatInt,whatsappContact,collectPages,
+      downloadWorkbook,toast,refresh:refreshAllData,canRead:() => Boolean(state.user?.isOwner && state.view === "ordens")});
     bindEvents();
     clearSession();
     try {
@@ -2380,4 +2397,5 @@
       return;
     } catch {}
   });
+  let orders;
 })();

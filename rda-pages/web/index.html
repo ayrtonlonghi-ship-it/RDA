@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA | 1º BPTran</title>
   <link rel="stylesheet" href="styles.css?v=d1-11" />
+  <link rel="stylesheet" href="orders.css?v=1" />
 </head>
 <body>
 
@@ -375,6 +376,10 @@
           <button class="nav-item admin-only" data-view="planilhas" type="button">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
             Planilhas
+          </button>
+          <button id="ordersNav" class="nav-item hidden" data-view="ordens" type="button">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="18" rx="2"/><rect x="9" y="2" width="6" height="4"/><path d="M8 11h8M8 16h8"/></svg>
+            Ordens de serviço
           </button>
         </nav></aside>
       <div class="topbar-center">
@@ -940,6 +945,37 @@
           </div>
         </section>
 
+        <section id="view-ordens" class="view-panel hidden">
+          <div class="page-header">
+            <div><h2 class="page-title">Ordens de serviço</h2>
+              <p class="page-sub">Resultados por número de OS · Acesso exclusivo dos proprietários</p>
+            </div>
+            <button class="btn btn-secondary btn-refresh-data" type="button">Atualizar</button>
+          </div>
+          <div class="card os-filters">
+            <label class="field-label">Data inicial<input class="input" id="osStart" type="date" required></label>
+            <label class="field-label">Data final<input class="input" id="osEnd" type="date" required></label>
+            <label class="field-label">Companhia<select class="input" id="osCompany"></select></label>
+            <label class="field-label">Número da OS<input class="input" type="search" id="osSearch" placeholder="Ex.: 615/03/26"></label>
+            <button id="osClear" class="link-action" type="button">Limpar filtros</button>
+          </div>
+          <section class="card">
+            <div class="os-heading"><h3>Resultados por OS</h3><span id="osCount" aria-live="polite"></span></div>
+            <div id="osSummary" class="table-wrap"></div>
+          </section>
+          <section class="card hidden" id="osDetails">
+            <div class="os-heading"><h3 id="osTitle"></h3><span id="osDates"></span>
+              <button id="osExcel" type="button" class="btn btn-primary">Baixar Excel da OS</button>
+            </div>
+            <div id="osTabs" role="group" aria-label="Detalhamento da OS">
+              <button type="button" aria-pressed="true">Por companhia</button>
+              <button type="button" aria-pressed="false">Por dia</button>
+              <button type="button" aria-pressed="false">Lançamentos</button>
+              <button type="button" aria-pressed="false">Indicadores</button>
+            </div>
+            <div id="osRows" class="table-wrap"></div>
+          </section>
+        </section>
       </main>
     </div>
     <footer class="institutional-footer"><span>RDA · 1º BPTran · PMESP</span><div class="sidebar-footer">
@@ -1099,7 +1135,8 @@
 
   <script src="config.js?v=d1-12"></script>
   <script src="schema.js?v=d1-14"></script>
-  <script src="app.js?v=d1-23"></script>
+  <script src="orders.js?v=1"></script>
+  <script src="app.js?v=d1-24"></script>
   <script src="publico.js?v=d1-14"></script>
 <script src="visual.js?v=2"></script>
 </body>

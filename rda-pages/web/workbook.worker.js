@@ -1,4 +1,4 @@
-import {assembleWorkbook,assembleCsv} from './workbook.js?v=d1-9';
+import {assembleWorkbook,assembleCsv} from './workbook.js?v=d1-10';
 
 self.addEventListener('message', async ({data}) => {
   try {

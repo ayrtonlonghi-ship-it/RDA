@@ -50,6 +50,9 @@ async function api(p, db, request, env, headers, ctx) {
     return result;
   }
   switch(action) {
+    case 'listServiceOrders':
+      if (!user.isOwner) throw new ApiFault('Acesso exclusivo dos proprietários.',403,'forbidden');
+      return listServiceOrders(db,p);
     case 'listCompanies': return ok({companies:companies.map(nome => ({nome}))});
     case 'getMonthlyInfo': return getMonthlyInfo(db,p);
     case 'submitLaunch': return storeLaunch(db,p,user);

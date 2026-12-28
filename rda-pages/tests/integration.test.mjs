@@ -311,6 +311,28 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await replacement('login',volunteer);
   await replacement('changePassword',{currentPassword:volunteer.password,newPassword:secret()});
   assert.equal((await replacement('listLaunches',{month})).total,0);
+  const range = {start:'2025-12-31',end:'2026-01-03'};
+  await unauth('listServiceOrders',range,401);
+  await replacement('listServiceOrders',range,403);
+  await a('listServiceOrders',range,403);
+  await db.prepare("UPDATE officers SET is_owner=1 WHERE id=?").bind(admin.id).run();
+  await a('listServiceOrders',{start:range.end,end:range.start},400);
+  const serviceOrder = {...base,date:range.start,operation:'OS - Ordens de Serviço',osNumber:'615/03/26',
+    area:'Área fictícia',startTime:'08:00',endTime:'10:00',values:{r61:12}};
+  const created = await a('submitLaunch',{registro:serviceOrder,requestKey:randomUUID()});
+  const orders = await a('listServiceOrders',range);
+  assert.deepEqual(orders.items.map(item=>item.id),[created.launch.id]);
+  await a('deleteLaunch',{id:created.launch.id,expectedVersion:1});
+  assert.equal((await a('listServiceOrders',range)).items.length,0);
+  await db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<405)
+    INSERT INTO launches(id,day,re,data) SELECT 'os-'||i,?,?,? FROM seq`)
+    .bind(range.end,admin.re,JSON.stringify({...serviceOrder,date:range.end})).run();
+  const firstOrders = await a('listServiceOrders',range);
+  assert.equal(firstOrders.items.length,400);
+  const nextOrders = {...range,cursor:firstOrders.next,revision:firstOrders.revision};
+  assert.equal((await a('listServiceOrders',nextOrders)).items.length,5);
+  await db.prepare("UPDATE launches SET deleted=1 WHERE id='os-1'").run();
+  await a('listServiceOrders',nextOrders,409);
   const bad = client();
   for (let i=0;i<8;i++) await bad('login',{re:'900996-0',password:secret()},401);
   await bad('login',{re:'900996-0',password:secret()},429);
