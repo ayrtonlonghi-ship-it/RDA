@@ -1572,6 +1572,18 @@ body.pub-mode #publicScreen { display: block !important; }
   background: var(--bg-canvas);
   padding: 28px 16px 60px;
 }
+#pubGate{max-width:475px;margin:28px auto;padding:26px;border-radius:17px;box-shadow:0 10px 35px #12223816}
+#pubGate h2{font-size:23px;line-height:1.2;margin:6px 0 12px}
+#pubGate p{font-size:15px;line-height:1.45;margin:10px 0 17px;color:#47566b}
+#pubGate .btn,#pubGate .input{width:100%;min-height:46px;font-size:16px}
+#pubGate .btn{margin-top:14px}
+#pubGate .text-btn{display:block;margin:13px auto 0;padding:5px}
+#pubGate #pubPrevious{border-top:1px solid #dce2ec;width:100%;padding-top:14px;color:#47566b}
+#pubGate .pub-instructions{background:#fff6ca;border:1px solid #f4d45c;border-radius:11px;padding:16px;line-height:1.5;font-size:15px}
+#pubCheckError{color:#ae1919;margin-top:6px;font-size:14px}
+#pubChangeRe{margin-left:8px}
+#pubForm.only-correction>:not(#pubCorrectionCard){display:none!important}
+@media(max-width:520px){#pubGate{margin:18px auto;padding:18px}#pubGate h2{font-size:21px}}
 .pub-wrap { max-width: 870px; margin: 0 auto; }
 .pub-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
 .pub-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); }

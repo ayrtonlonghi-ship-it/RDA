@@ -32,13 +32,21 @@ try {
     await page.getByRole('button',{name:'Enviar código'}).waitFor();
     await page.locator('#btnBackFromReset').click();
     await page.locator('#btnPublicAccess').click();
+    await page.locator('#pubCheckRe').fill(re);
+    await page.locator('#pubCheckBtn').click();
+    await page.locator('#pubGoLogin').click();
+    assert.equal(await page.inputValue('#loginRe'),re);
+    await page.locator('#btnPublicAccess').click();
+    await page.locator('#pubCheckRe').fill('9009910');
+    await page.locator('#pubCheckBtn').click();
     await page.locator('#pubForm').waitFor();
+    assert.equal(await page.inputValue('#pubRe'),'900991-0');
+    assert.equal(await page.locator('#pubRe').isEditable(),false);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Formulário público em '+width);
     if (width === 390) {
       await page.locator('#pubCompany').selectOption('2ª Cia');
       await page.locator('label.pub-activity-opt').filter({hasText:'DEJEM'}).click();
       await page.locator('#pubNome').fill('PESSOA FICTÍCIA');
-      await page.locator('#pubRe').fill('900991-0');
       await page.locator('#pubEscala').fill('TESTE-'+randomBytes(4).toString('hex'));
       await page.locator('#pubShift').selectOption('Matutino');
       await page.locator('#pubArea').fill('Área fictícia');

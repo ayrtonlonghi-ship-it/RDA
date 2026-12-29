@@ -136,7 +136,7 @@
     if (!data || !data.ok) {
       if (canRetry && data?.code === "db_busy") return retry();
       const msg = (data && (data.erro || data.error || data.message)) || "Erro ao processar a solicitação.";
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), {code:data?.code});
     }
     return data;
   }
@@ -151,12 +151,82 @@
   }
 
   // ===== entrada / saída da página pública =====
+  let verifiedRe = "", gateVersion = 0;
+  function displayPublic(stage) {
+    const gate = stage === "check" || stage === "registered";
+    $("pubGate").classList.toggle("hidden",!gate);
+    $("pubTop").classList.toggle("hidden",gate);
+    $("pubCheckForm").classList.toggle("hidden",stage !== "check");
+    $("pubRegistered").classList.toggle("hidden",stage !== "registered");
+    $("pubChecked").classList.toggle("hidden",stage !== "new");
+    $("pubForm").classList.toggle("hidden",gate);
+    $("pubForm").classList.toggle("only-correction",stage === "lookup");
+    $("pubSuccess").classList.add("hidden");
+    $("pubCheckError").textContent = "";
+    showAlert("");
+    window.scrollTo(0,0);
+  }
+  function startCheck(re = "") {
+    gateVersion++;
+    verifiedRe = "";
+    clearDraft();
+    resetForm();
+    closeReview();
+    st.lastSent = st.pendingCode = st.editCode = null;
+    $("pubSuccessData").replaceChildren();
+    $("pubCorrRe").value = $("pubCorrEscala").value = $("pubCorrCode").value = "";
+    $("pubCheckRe").value = re;
+    displayPublic("check");
+  }
+  function requireLogin(re) {
+    startCheck(re);
+    $("pubKnownRe").textContent = re;
+    displayPublic("registered");
+    $("pubGoLogin").focus({preventScroll:true});
+  }
+  function goLogin() {
+    const re = formatRe($("pubCheckRe").value);
+    $("pubBackToLogin").click();
+    $("loginRe").value = reValid(re) ? re : "";
+    $("loginPass").value = "";
+    ($("loginRe").value ? $("loginPass") : $("loginRe")).focus();
+  }
+  async function checkRe(event) {
+    event.preventDefault();
+    const input = $("pubCheckRe"), btn = $("pubCheckBtn");
+    if (btn.disabled) return;
+    if (!/^\d{6}-?[0-9a-z]$/i.test(input.value.trim())) {
+      $("pubCheckError").textContent = "Informe seis números e o dígito final, que pode ser uma letra.";
+      input.focus();
+      return;
+    }
+    const re = input.value = formatRe(input.value);
+    const version = ++gateVersion;
+    input.readOnly = btn.disabled = true;
+    btn.textContent = "Verificando…";
+    $("pubCheckError").textContent = "";
+    try {
+      const result = await api("publicCheckRe",{re});
+      if (version !== gateVersion) return;
+      if (result.loginRequired === true) return requireLogin(re);
+      if (result.loginRequired !== false) throw new Error("Não foi possível verificar o RE. Tente novamente.");
+      verifiedRe = $("pubRe").value = $("pubCheckedRe").textContent = re;
+      displayPublic("new");
+    } catch (err) {
+      if (version === gateVersion) $("pubCheckError").textContent = err.message;
+    } finally {
+      input.readOnly = btn.disabled = false;
+      btn.textContent = "Verificar RE e continuar →";
+    }
+  }
   function enterPublic() {
+    startCheck();
     document.body.classList.add("pub-mode");
     document.title = "Delegada/Dejem — acesso sem login | RDA";
     window.scrollTo(0, 0);
   }
   function leavePublic() {
+    gateVersion++;
     document.body.classList.remove("pub-mode");
     document.title = "RDA | 1º BPTran";
   }
@@ -369,7 +439,7 @@
     $("pubEditingBanner").classList.toggle("hidden", !ed);
     $("pubCorrectIdle").classList.toggle("hidden", !!ed);
     $("pubCorrectBox").classList.add("hidden");
-    $("pubRe").readOnly = !!ed;
+    $("pubRe").readOnly = true;
     $("pubEscala").readOnly = !!ed;
     $("pubBtnReview").textContent = ed ? "Revisar e enviar correção" : "Revisar e enviar";
     if (ed) {
@@ -403,9 +473,10 @@
     const label0 = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "Buscando…"; }
     try {
+      const version = gateVersion;
       const res = await api("publicFindDejemDelegada", { re: formatRe(re), idEscala: String(idEscala).trim(), correctionCode });
-      $("pubSuccess").classList.add("hidden");
-      $("pubForm").classList.remove("hidden");
+      if (version !== gateVersion) return;
+      displayPublic("edit");
       st.editCode = correctionCode;
       $("pubCorrCode").value = "";
       loadLaunchIntoForm(res.launch);
@@ -496,6 +567,10 @@
 
   // ===== revisão =====
   function openReview() {
+    if (!st.editing && (!verifiedRe || verifiedRe !== $("pubRe").value)) {
+      if (!$("pubForm").classList.contains("only-correction")) startCheck();
+      return;
+    }
     showAlert("");
     document.querySelectorAll(".pub-inline-err").forEach(el => el.remove());
     const err = validate();
@@ -587,6 +662,7 @@
       showSuccess(res);
     } catch (err) {
       closeReview();
+      if (err.code === "login_required") return requireLogin($("pubRe").value);
       showAlert(err.message);
     } finally {
       st.sending = false;
@@ -621,6 +697,22 @@
   // ===== eventos =====
   function bind() {
     window.addEventListener("hashchange", syncWithHash);
+    $("pubCheckForm").onsubmit = checkRe;
+    $("pubCheckRe").oninput = e => {
+      $("pubCheckError").textContent = "";
+      if (/^\d{6}[a-z0-9]$/i.test(e.target.value)) e.target.value = formatRe(e.target.value);
+    };
+    $("pubDirectLogin").onclick = $("pubGoLogin").onclick = goLogin;
+    $("pubRetry").onclick = () => { startCheck($("pubCheckRe").value); $("pubCheckRe").select(); };
+    $("pubChangeRe").onclick = () => {
+      if (confirm("Corrigir o RE? Os dados deste formulário serão descartados.")) startCheck(verifiedRe);
+    };
+    $("pubPrevious").onclick = () => {
+      gateVersion++;
+      displayPublic("lookup");
+      $("pubCorrRe").value = formatRe($("pubCheckRe").value);
+      $("pubBtnOpenCorrect").click();
+    };
 
     $("pubBackToLogin").addEventListener("click", e => {
       e.preventDefault();
@@ -706,6 +798,7 @@
       $("pubCorrRe").focus();
     });
     $("pubBtnCloseCorrect").addEventListener("click", () => {
+      if ($("pubForm").classList.contains("only-correction")) return startCheck();
       $("pubCorrectBox").classList.add("hidden");
       $("pubCorrectIdle").classList.remove("hidden");
     });
@@ -715,8 +808,7 @@
     }));
     $("pubBtnCancelEdit").addEventListener("click", () => {
       if (!confirm("Cancelar a correção? As alterações não enviadas serão descartadas.")) return;
-      resetForm();
-      if (loadDraft()) refreshAll();
+      startCheck();
       showAlert("");
     });
 
@@ -731,11 +823,7 @@
 
     // Sucesso
     $("pubBtnNew").addEventListener("click", () => {
-      st.lastSent = null;
-      $("pubSuccessData").replaceChildren();
-      resetForm();
-      $("pubSuccess").classList.add("hidden");
-      $("pubForm").classList.remove("hidden");
+      startCheck();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
     $("pubBtnCorrectThis").addEventListener("click", () => {

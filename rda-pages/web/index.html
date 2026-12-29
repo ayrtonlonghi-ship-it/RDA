@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-13" />
+  <link rel="stylesheet" href="styles.css?v=d1-14" />
   <link rel="stylesheet" href="orders.css?v=1" />
 </head>
 <body>
@@ -122,7 +122,28 @@
   <section id="publicScreen" class="pub-screen hidden" aria-labelledby="pubTitle">
     <div class="institutional-header"><div class="institutional-emblem emblem-left" aria-hidden="true"></div><div class="institutional-copy"><div class="institutional-state">POLÍCIA MILITAR DO ESTADO DE SÃO PAULO</div><strong>1º BATALHÃO DE POLÍCIA DE TRÂNSITO</strong><div class="institutional-rule"></div><div class="institutional-rda">RDA</div><div class="institutional-subtitle">Relatório Diário de Atividades</div></div><img class="institutional-emblem emblem-right" src="assets/logo-transito-urbano-transparente.png" width="1477" height="1065" alt="Policiamento de Trânsito Urbano" /></div>
     <div class="pub-wrap">
-      <div class="pub-top">
+      <div id="pubGate" class="pub-card pub-card-accent">
+        <div class="pub-eyebrow">ACESSO SEM LOGIN</div>
+        <form id="pubCheckForm" autocomplete="off">
+          <h2>Delegada / DEJEM</h2>
+          <p>Antes de iniciar o lançamento, informe seu RE com dígito para verificar se já tem cadastro no RDA.</p>
+          <label class="field-label" for="pubCheckRe">Identificação funcional (RE) com dígito <span class="req">*</span></label>
+          <input class="input" id="pubCheckRe" placeholder="Ex.: 123456-7" maxlength="9" required autocapitalize="characters" spellcheck="false">
+          <div id="pubCheckError" role="alert"></div>
+          <button class="btn btn-primary" id="pubCheckBtn">Verificar RE e continuar →</button>
+          <button type="button" class="text-btn" id="pubDirectLogin">Já tenho cadastro · Ir para o login</button>
+        </form>
+        <div class="hidden" id="pubRegistered" role="status">
+          <h2>Você já tem cadastro no RDA</h2>
+          <p>O RE <strong id="pubKnownRe"></strong> está cadastrado. Para lançar este serviço, entre com seu RE e sua senha.</p>
+          <div class="pub-instructions"><strong>Como preencher após o login</strong><br>Abra <b>Novo lançamento</b>. Em <b>Tipo de atividade</b>, selecione <b>DELEGADA</b> ou <b>DEJEM</b> e informe os resultados do serviço.</div>
+          <p class="pub-hint">Se o acesso estiver pendente ou desativado, procure a administração.</p>
+          <button class="btn btn-primary" id="pubGoLogin">Ir para o login →</button>
+          <button class="text-btn" id="pubRetry">← Corrigir RE</button>
+        </div>
+        <button class="text-btn" id="pubPrevious">Corrigir lançamento anterior com código</button>
+      </div>
+      <div class="pub-top hidden" id="pubTop">
         <div>
           <div class="pub-eyebrow">ACESSO SEM LOGIN</div>
           <h1 id="pubTitle" class="pub-title">Delegada/Dejem</h1>
@@ -147,9 +168,13 @@
         </div>
       </div>
 
-      <form id="pubForm" novalidate>
+      <form id="pubForm" class="hidden" novalidate>
+        <div id="pubChecked" class="pub-card">
+          RE verificado <strong id="pubCheckedRe"></strong> · Preencha os dados do serviço sem login.
+          <button class="text-btn" id="pubChangeRe" type="button">Corrigir RE</button>
+        </div>
         <!-- CORRIGIR -->
-        <div class="pub-card">
+        <div class="pub-card" id="pubCorrectionCard">
           <div id="pubCorrectIdle">
             <button type="button" class="btn btn-secondary" id="pubBtnOpenCorrect">Corrigir meu lançamento</button>
             <p class="pub-hint">Informe o RE, o ID da escala e o código recebido no envio.</p>
@@ -221,7 +246,7 @@
             </div>
             <div class="field-group">
               <label class="field-label" for="pubRe">Identificação funcional <span class="req">*</span></label>
-              <input id="pubRe" class="input" type="text" placeholder="Ex.: 123456-7" autocomplete="off" maxlength="12" />
+              <input id="pubRe" readonly class="input" type="text" placeholder="Ex.: 123456-7" autocomplete="off" maxlength="12" />
             </div>
             <div class="field-group">
               <label class="field-label" for="pubEscala">ID da escala <span class="req">*</span></label>
@@ -1178,7 +1203,7 @@
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=2"></script>
   <script src="app.js?v=d1-28"></script>
-  <script src="publico.js?v=d1-15"></script>
+  <script src="publico.js?v=d1-16"></script>
 <script src="visual.js?v=2"></script>
 </body>
 </html>

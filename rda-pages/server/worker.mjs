@@ -25,6 +25,12 @@ async function api(p, db, request, env, headers, ctx) {
   if (action === 'requestPasswordReset') return requestPasswordRecovery(db,p,request,env,ctx);
   if (action === 'confirmPasswordReset') return confirmPasswordRecovery(db,p,request,env);
   if (action === 'register') return registerOfficer(db,p,request,env);
+  if (action === 'publicCheckRe') {
+    await limit(db,request,env,'public-check-ip',40,15);
+    const re = normalizeRe(p.re);
+    if (!RE.test(re)) throw new ApiFault('Informe o RE completo com dígito.');
+    return ok({loginRequired:await publicLoginRequired(db,re)});
+  }
   if (action === 'publicFindDejemDelegada' || action === 'publicSubmitDejemDelegada') {
     if (action === 'publicFindDejemDelegada') {
       await limit(db,request,env,'public-find-ip',60,15);

@@ -150,6 +150,13 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   const pub = {company:'2ª Cia',atividade:'DEJEM',area:'Área fictícia',date:day,shift:'Matutino',location:'TESTE',
     startTime:'08:00',endTime:'12:00',nome:'PESSOA FICTÍCIA',re:'900997-0',idEscala:'ESCALA-TESTE',values:{r51:3}};
   const code = newCode();
+  await unauth('publicCheckRe',{re:'123'},400);
+  assert.deepEqual(await unauth('publicCheckRe',{re:admin.re.replace('-','')}),{ok:true,loginRequired:true});
+  assert.deepEqual(await unauth('publicCheckRe',{re:pub.re}),{ok:true,loginRequired:false});
+  for (const atividade of ['DEJEM','DELEGADA']) {
+    const blocked = await unauth('publicSubmitDejemDelegada',{registro:{...pub,atividade,re:admin.re},correctionCode:code},403);
+    assert.equal(blocked.code,'login_required');
+  }
   await unauth('publicSubmitDejemDelegada',{registro:{...pub,area:undefined},correctionCode:code},400);
   const submitted = (await unauth('publicSubmitDejemDelegada',{registro:pub,correctionCode:code})).launch;
   assert.ok(!Object.hasOwn(submitted,'responsavelTelefone'));

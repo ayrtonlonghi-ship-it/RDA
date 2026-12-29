@@ -89,6 +89,10 @@ function checkInternal(launch,user,previous) {
 }
 
 const correctionUnavailable = () => new ApiFault('Lançamento indisponível. Confira o RE, a escala e o código, ou procure a administração.',404);
+const registeredOfficerSql = 'SELECT 1 FROM officers WHERE re=? AND deleted_at IS NULL';
+async function publicLoginRequired(db,re) {
+  return Boolean(await db.prepare(registeredOfficerSql).bind(re).first());
+}
 const publicKeyOf = (re,scale) => JSON.stringify([re,scale]);
 
 async function publicIdentity(p) {
@@ -186,16 +190,20 @@ async function storeLaunch(db,p,user) {
   launch.version = 1;
   if (!user) launch.protocolo = 'RDA-'+launch.id.slice(0,8).toUpperCase();
   const result = await db.prepare(`INSERT INTO launches(id,day,re,public_key,data,officer_id,updated_at,updated_by,
-      correction_hash,correction_expires,request_key,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+      correction_hash,correction_expires,request_key,search_text)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ?=1 OR NOT EXISTS (${registeredOfficerSql})
       ON CONFLICT DO NOTHING`)
     .bind(launch.id,launch.date,launch.responsavelRe,credentials?.key ?? null,JSON.stringify(launch),user?.id ?? null,
       dateTime,user?.id ?? null,credentials?.hash ?? null,credentials ? now+48*3600000 : null,
-      user ? requestKey : null,launchSearch(launch)).run();
+      user ? requestKey : null,launchSearch(launch),Number(Boolean(user)),launch.responsavelRe).run();
   if (result.meta.changes) return ok({launch:user ? {...launch,responsavelTelefone:user.phone || ''} : launch});
   if (!user) {
     const replay = await db.prepare('SELECT data FROM launches WHERE public_key=? AND correction_hash=? AND correction_expires>? AND deleted=0')
       .bind(credentials.key,credentials.hash,now).first();
     if (replay) return ok({launch:JSON.parse(replay.data)});
+    if (await publicLoginRequired(db,launch.re)) {
+      throw new ApiFault('Este RE já possui cadastro no RDA. Entre no sistema para lançar o serviço.',403,'login_required');
+    }
     throw new ApiFault('O envio não pôde ser confirmado. Se já o registrou, use o código de correção ou procure a administração.',409);
   }
   const replay = await db.prepare(`SELECT ${launchViewFields} FROM launches WHERE officer_id=? AND request_key=?`).bind(user.id,requestKey).first();
