@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-12" />
+  <link rel="stylesheet" href="styles.css?v=d1-13" />
   <link rel="stylesheet" href="orders.css?v=1" />
 </head>
 <body>
@@ -642,9 +642,10 @@
             <button id="btnSwitchUser" class="link-action" type="button">Trocar usuário</button>
           </div>
 
-          <form id="launchForm">
+          <form id="launchForm" novalidate>
+            <nav id="tracks" aria-label="Etapas do lançamento"></nav>
             <!-- 01 DADOS DO SERVIÇO -->
-            <div class="card">
+            <div class="card" data-stage="service">
               <div class="step-header">
                 <div class="step-title-wrap">
                   <span class="step-num">01</span>
@@ -710,17 +711,14 @@
             </div>
 
             <!-- 02 RESULTADOS DA ATIVIDADE -->
-            <div class="card">
+            <div class="card" data-stage="results" hidden>
               <div class="step-header">
                 <div class="step-title-wrap">
                   <span class="step-num">02</span>
                   <h3>Resultados da atividade</h3>
                 </div>
-                <div><span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
-                  <button type="button" class="btn btn-secondary btn-sm hidden" id="toggleRda">Recolher resultados</button></div>
+                <span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
               </div>
-              <strong id="regularTotal" class="hidden"></strong>
-              <div id="regularFields">
 
               <div class="search-box">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -734,10 +732,9 @@
               </p>
 
               <div id="metricSectionsWrap"></div>
-              </div>
             </div>
 
-            <div class="card hidden" id="osQuestion">
+            <div class="card hidden" id="osQuestion" data-stage="orders" hidden>
               <div class="step-header">
                 <div class="step-title-wrap"><span class="step-num">03</span><h3>Cumpriu ordem de serviço?</h3></div>
                 <div><button type="button" id="osYes">Sim</button> <button type="button" id="osNo">Não</button></div>
@@ -757,10 +754,10 @@
             </div>
 
             <!-- OCORRÊNCIAS E BOS -->
-            <div class="card">
+            <div class="card" data-stage="reports" hidden>
               <div class="step-header">
                 <div class="step-title-wrap">
-                  <span class="step-num" id="boStep">03</span>
+                  <span class="step-num">03</span>
                   <h3>Ocorrências, BOs / BOPMs e observações</h3>
                 </div>
                 <button id="btnAddBo" class="btn btn-secondary btn-sm hidden" type="button">+ Adicionar BO / BOPM</button>
@@ -773,12 +770,31 @@
                 <textarea id="fNotes" class="textarea" placeholder="Descreva observações, prefixo do guincho/pátio ou detalhes das ocorrências..."></textarea>
               </div>
 
-              <div id="formLaunchWarnings" aria-live="polite"></div>
-              <div class="submit-bar">
+            </div>
+
+            <div class="card" data-stage="review" hidden>
+              <div class="step-header">
+                <div class="step-title-wrap">
+                  <span class="step-num">05</span>
+                  <h3>Revisão do lançamento</h3>
+                </div>
+              </div>
+              <div id="checkBody"></div>
+            </div>
+            <div id="formLaunchWarnings" aria-live="polite"></div>
+            <div id="stepErr" class="auth-alert error" role="alert"></div>
+            <div id="stepFoot">
+              <div>
+                <button id="stepBack" class="btn btn-secondary" type="button">Voltar</button>
                 <button id="btnClearDraft" class="btn btn-secondary" type="button">Limpar campos</button>
-                <button id="btnSubmitLaunch" class="btn btn-primary" type="submit">Salvar lançamento</button>
+              </div>
+              <small id="stepPosition" aria-live="polite"></small>
+              <div>
+                <button id="stepNext" class="btn btn-primary" type="button">Continuar →</button>
+                <button id="btnSubmitLaunch" class="btn btn-primary" type="submit" hidden>Salvar lançamento</button>
               </div>
             </div>
+            <button id="clearMobile" class="link-action" type="button">Limpar campos</button>
           </form>
         </section>
 
@@ -1161,7 +1177,7 @@
   <script src="config.js?v=d1-13"></script>
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=2"></script>
-  <script src="app.js?v=d1-27"></script>
+  <script src="app.js?v=d1-28"></script>
   <script src="publico.js?v=d1-15"></script>
 <script src="visual.js?v=2"></script>
 </body>

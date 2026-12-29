@@ -1849,8 +1849,76 @@ body.pub-mode #publicScreen { display: block !important; }
 .service-order summary {cursor:pointer}
 .service-order summary span:first-child::before {content:"▸  "}
 .service-order details[open] summary span:first-child::before {content:"▾  "}
-#regularTotal,#shiftTotal {display:block;font-size:13px}
-#regularTotal {margin-bottom:12px}
+#shiftTotal {display:block;font-size:13px}
 #serviceReview {margin:auto;border:0;border-radius:14px;padding:24px;color:#132139;max-width:94vw}
 #serviceReview::backdrop {background:#11182788}
 #serviceReviewText {margin:16px 0;white-space:pre-line}
+
+/* Navegação do lançamento por etapas */
+#launchForm>[data-stage][hidden]{display:none!important}
+#launchForm>[data-stage]{margin:0 0 14px}
+#tracks{display:flex;gap:6px;margin:0 0 14px}
+#tracks button{font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;flex:1;min-width:0;background:#fff;border:1px solid #dce1e8;border-radius:10px;color:#495970;font-weight:650;padding:12px 4px;font-size:14px;cursor:pointer}
+#tracks button span{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:#f1f3f6;font-size:12px;flex:none}
+#tracks button[aria-current=step]{color:#14181f;border-color:#efbf00;background:#ffcf11}
+#tracks button[aria-current=step] span{background:#20252b;color:white}
+#tracks button.passed span{color:#704700;background:#fff2b1}
+#tracks button:hover{border-color:#e4b800}
+#stepFoot{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;bottom:0;padding:12px 15px;background:white;border:1px solid #e0e4e9;border-radius:12px;z-index:12;box-shadow:0 -4px 14px #14243805}
+#stepFoot .btn{min-width:126px;min-height:43px}
+#stepFoot div{display:flex;align-items:center;gap:12px}
+#stepFoot small{color:#526078;font-size:13px}
+#stepFoot button:disabled{opacity:.46}
+#stepFoot [hidden]{display:none!important}
+#checkBody{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#checkBody .part{padding:15px 0;border-top:1px solid #e4e7ec}
+#checkBody .part h4{font-size:15px;margin:0}
+#checkBody .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;flex-wrap:wrap}
+#checkBody .row span{flex:1}
+#checkBody small{font-size:13px;color:#586479;white-space:pre-line}
+#checkBody .recap{background:#fff8d4;border:1px solid #f1d169;border-radius:10px;padding:12px 16px;margin:0 0 15px}
+#checkBody .recap h4{margin:0}
+#checkBody .score{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(65px,12%));gap:5px;text-align:right;align-items:center;padding:5px 0;font-variant-numeric:tabular-nums}
+#checkBody .score span:first-child{text-align:left}
+#checkBody .score:first-of-type{font-weight:700;color:#69510a;font-size:12px}
+#stepErr{margin:10px 0}
+#stepErr:empty{display:none}
+#clearMobile{display:block;margin:10px auto;padding:10px}
+#launchForm :is(input,select,textarea){scroll-margin-block:135px}
+@media(max-width:760px){
+#tracks{gap:4px;margin-bottom:10px}
+#tracks button{flex-direction:column;gap:4px;font-size:12px;padding:7px 1px;border-radius:8px}
+#tracks button span{height:23px;width:23px}
+#stepFoot{padding:9px 8px calc(9px + env(safe-area-inset-bottom));gap:6px;flex-wrap:nowrap;box-shadow:0 -4px 12px #1024380d}
+#stepFoot .btn{min-width:0;min-height:46px;padding:8px 14px;font-size:14px}
+#stepFoot small{font-size:12px}
+#stepFoot div{gap:4px}
+#stepFoot #btnClearDraft{display:none}
+#launchForm .card{padding:14px}
+#launchForm input,#launchForm select,#launchForm textarea{font-size:16px;min-height:44px;min-width:0;max-width:100%}
+#launchForm .step-header{flex-wrap:wrap;gap:10px}
+#launchForm .form-grid-4,#launchForm .form-grid-3,#launchForm .form-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#launchForm .form-grid-4>.field-group:last-child,#launchForm .form-grid-3>.field-group:last-child,#launchForm .form-grid-2>.field-group,#launchForm .service-order .form-grid-4>label:nth-child(1),#launchForm .service-order .form-grid-4>label:nth-child(4){grid-column:1/-1}
+#launchForm .field-group,#launchForm label{min-width:0}
+#launchForm .form-section-grid{grid-template-columns:minmax(0,1fr)}
+#launchForm .metric-item{min-width:0;gap:7px}
+#launchForm .metric-num-input{width:78px;flex:none}
+#launchForm .metric-item-label{overflow-wrap:anywhere}
+#launchForm .form-section-head{min-height:46px;text-align:left}
+#launchForm .service-order .form-grid-4{margin-bottom:10px}
+#osQuestion .btn{min-height:44px}
+#checkBody .score{grid-template-columns:minmax(0,1fr) repeat(3,14%);font-size:13px}
+#launchForm .btn-primary{min-width:0}
+#stepFoot #btnSubmitLaunch{max-width:150px}
+#checkBody .link-action{min-height:44px}
+#launchForm .form-grid-4>.field-group:nth-child(3) .field-label{font-size:12px;letter-spacing:-.2px}
+#tracks button:nth-child(2){flex:1.25}
+#launchForm .form-grid-4{align-items:end}
+}
+@media(min-width:761px){#clearMobile{display:none}}
+@media(max-width:350px){#stepPosition{display:none}}
+@media(max-width:380px){#stepFoot .btn{font-size:12px;padding:6px 10px}
+#tracks button{font-size:11px}
+#launchForm .form-grid-4{grid-template-columns:minmax(0,1fr)}}
+
+@media(min-width:761px){#launchForm>[data-stage="service"]:not([hidden]) ~ #stepFoot{position:static}}

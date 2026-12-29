@@ -219,7 +219,7 @@
     drafts.clear();
     serviceOrders = [];
     viewSeq++;
-    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","detailBody"]) {
+    for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","detailBody","checkBody","stepErr"]) {
       $(id).replaceChildren();
     }
     for (const modal of document.querySelectorAll(".modal-backdrop")) modal.classList.add("hidden");
@@ -403,6 +403,7 @@
       return;
     }
     state.view = viewName;
+    if (viewName === "novo-lancamento") currentStep = "service";
     // 1) troca a tela PRIMEIRO — o clique nunca "morre" por erro de renderização
     document.querySelectorAll(".view-panel").forEach(el => {
       el.classList.toggle("hidden", el.id !== `view-${viewName}`);
@@ -807,17 +808,11 @@
       }
     });
     $("shiftTotal").textContent = "Total do serviço · "+shiftSummary(combined);
-    $("regularTotal").textContent = shiftSummary(state.formValues);
   }
 
   function renderServiceOrders() {
     const visible = canCombine();
     $("osQuestion").classList.toggle("hidden",!visible);
-    $("boStep").textContent = visible ? "04" : "03";
-    $("toggleRda").classList.toggle("hidden",!visible);
-    $("regularTotal").classList.toggle("hidden",!visible);
-    $("regularFields").classList.toggle("hidden",visible && state.foldRda);
-    $("toggleRda").textContent = state.foldRda ? "Editar resultados" : "Recolher resultados";
     $("serviceOrders").replaceChildren();
     if (!visible) return;
     const active = !!serviceOrders.length;
@@ -842,7 +837,7 @@
             <div class="form-section-grid">${section.fields.map(f=>`
               <label class="metric-item ${f.autoTotal?'locked':''}">
                 <span class="metric-item-label">${esc(f.label)}${f.autoTotal?' · Total automático':''}</span>
-                <input class="input metric-num-input" type="number" min="0" max="1000000" step="${f.step||1}" placeholder="0"
+                <input class="input metric-num-input" inputmode="numeric" type="number" min="0" max="1000000" step="${f.step||1}" placeholder="0"
                 ${f.autoTotal?'readonly data-sum':'data-os-metric'}="${f.id}" value="${esc(String(order.values[f.id]??''))}">
               </label>`).join("")}</div>
           </details>`).join("")}
@@ -851,11 +846,6 @@
   }
 
   function bindServiceOrders() {
-    $("toggleRda").onclick = ()=>{
-      state.foldRda = !state.foldRda;
-      $("regularFields").classList.toggle("hidden",state.foldRda);
-      $("toggleRda").textContent = state.foldRda ? "Editar resultados" : "Recolher resultados";
-    };
     function add() {
       serviceOrders.push({area:"",values:{}});
       renderServiceOrders();
@@ -1009,7 +999,6 @@
   function loadDraftForCurrentOp() {
     if (state.editingLaunch) return;
     serviceOrders = [];
-    state.foldRda = false;
     state.requestKey = null;
     const op = $("fOperation").value || "RDA";
     try {
@@ -1124,6 +1113,7 @@
     renderServiceOrders();
     renderBoRows();
     renderLaunchWarnings();
+    renderSteps();
   }
 
   function renderMetricSections() {
@@ -1171,6 +1161,7 @@
                 </div>
                 <input
                   class="input metric-num-input"
+                  inputmode="${Number(f.step || 1) === 1 ? "numeric" : "decimal"}"
                   data-metric-id="${esc(f.id)}"
                   type="number"
                   min="0"
@@ -1255,37 +1246,171 @@
     return clean;
   }
 
-  function validateLaunchForm() {
-    const date = $("fDate").value;
-    const team = $("fTeam").value;
-    const shift = $("fShift").value;
+  // A etapa de OS pertence apenas ao RDA novo. Na edição, cada OS já é um registro próprio.
+  const stepNames = {service:"Serviço", results:"Resultados", orders:"OS", reports:"BOs", review:"Revisão"};
+  let currentStep = "service";
+
+  function launchSteps() {
+    return Object.keys(stepNames).filter(key => key !== "orders" || canCombine());
+  }
+
+  function renderSteps() {
+    const steps = launchSteps();
+    if (!steps.includes(currentStep)) currentStep = "service";
+    const index = steps.indexOf(currentStep);
+    $("tracks").innerHTML = steps.map((key,i) =>
+      `<button type="button" data-goto="${key}" aria-current="${i===index?"step":"false"}" class="${i<index?"passed":""}">
+        <span>${String(i+1).padStart(2,"0")}</span>${stepNames[key]}
+      </button>`
+    ).join("");
+    for (const card of $("launchForm").querySelectorAll("[data-stage]")) {
+      card.hidden = card.dataset.stage !== currentStep;
+      if (!card.hidden) card.querySelector(".step-num").textContent = String(index+1).padStart(2,"0");
+    }
+    $("stepPosition").textContent = `Etapa ${index+1} de ${steps.length}`;
+    $("stepBack").disabled = index === 0;
+    $("stepNext").hidden = currentStep === "review";
+    $("btnSubmitLaunch").hidden = currentStep !== "review";
+    $("stepNext").textContent = currentStep === "reports" ? "Revisar →" : "Continuar →";
+    $("stepErr").textContent = "";
+    if (currentStep === "review") reviewService();
+    else $("checkBody").replaceChildren();
+  }
+
+  function goStep(key) {
+    if ($("btnSubmitLaunch").disabled) return;
+    currentStep = key;
+    renderSteps();
+    const bar = $("tracks");
+    const top = document.querySelector(".topbar");
+    const offset = getComputedStyle(top).position === "sticky" ? top.offsetHeight : 0;
+    if (innerWidth < 760 || scrollY > 20 || bar.getBoundingClientRect().top < offset) {
+      window.scrollTo(0, Math.max(0,scrollY + bar.getBoundingClientRect().top - offset - 8));
+    }
+    bar.querySelector('[aria-current="step"]').focus({preventScroll:true});
+  }
+
+  function stepError(key, field, message) {
+    goStep(key);
+    $("stepErr").textContent = message;
+    if (field) {
+      const details = field.closest("details");
+      if (details) details.open = true;
+      field.focus();
+      field.scrollIntoView({block:"center"});
+      field.setCustomValidity(message);
+      field.reportValidity();
+      field.setCustomValidity("");
+    }
+    return false;
+  }
+
+  function checkStep(key) {
+    const card = $("launchForm").querySelector(`[data-stage="${key}"]`);
     const op = $("fOperation").value;
-
-    if (!date) return "Informe a data de início do serviço.";
-    if (!isAdmin() && date > todayIso()) {
-      return "Somente administradores podem lançar datas futuras.";
-    }
-    if (!team) return "Selecione a equipe / pelotão.";
-    if (!shift) return "Selecione o turno do serviço.";
-    if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
-
-    const cfg = SCHEMA.ATIVIDADES[op];
-    if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
-      return `Para ${op}, selecione o turno Matutino, Vespertino ou Noturno.`;
-    }
-
-    if (cfg && op !== "RDA" && !cfg.requiresShift3) {
-      if (cfg.hasOsNumber && !SCHEMA.numeroOS($("fOsNumber").value)) {
-        $("fOsNumber").focus();
-        return "Informe a OS no formato XXX/XX/XX. Use Observações para a descrição.";
+    if (key === "service") {
+      const fail = (id,msg) => stepError(key,$(id),msg);
+      if (!$("fCompany").value) return fail("fCompany","Selecione a companhia.");
+      if (!$("fDate").value) return fail("fDate","Informe a data de início do serviço.");
+      if (!isAdmin() && $("fDate").value > todayIso()) return fail("fDate","Somente administradores podem lançar datas futuras.");
+      if (!$("fTeam").value) return fail("fTeam","Selecione a equipe / pelotão.");
+      if (!SCHEMA.TURNOS.includes($("fShift").value)) return fail("fShift","Selecione o turno do serviço.");
+      if (!$("fArea").value.trim()) return fail("fArea","Informe o batalhão de área / CPA.");
+      const cfg = SCHEMA.ATIVIDADES[op];
+      if (!cfg) return fail("fOperation","Selecione a atividade.");
+      if (op !== "RDA" && !cfg.requiresShift3) {
+        if (cfg.hasOsNumber && !SCHEMA.numeroOS($("fOsNumber").value)) return fail("fOsNumber","Informe a OS no formato XXX/XX/XX.");
+        if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return fail("fLocation","Informe o local / endereço da operação.");
+        if (!$("fStartTime").value) return fail("fStartTime","Informe o horário inicial da operação.");
+        if (!$("fEndTime").value) return fail("fEndTime","Informe o horário final da operação.");
       }
-      if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
-      if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
     }
+    if (key === "results") {
+      // A busca e os grupos recolhidos removem campos do DOM, mas seus valores continuam no rascunho.
+      for (const section of sectionsFor(op,$("fTeam").value)) {
+        for (const f of section.fields) {
+          if (f.autoTotal || f.lockedInRda) continue;
+          const n = Number(state.formValues[f.id] || 0);
+          if (Number.isFinite(n) && n >= 0 && n <= 1000000 && (Number(f.step || 1) !== 1 || Number.isInteger(n))) continue;
+          $("metricSearch").value = f.label;
+          renderMetricSections();
+          return stepError(key,card.querySelector(`[data-metric-id="${f.id}"]`),"Confira o valor de "+f.label+".");
+        }
+      }
+    }
+    if (key === "orders") {
+      const seen = new Set();
+      for (const [i,order] of serviceOrders.entries()) {
+        const field = name => $("serviceOrders").children[i].querySelector(`[data-os-field="${name}"]`);
+        const number = SCHEMA.numeroOS(order.osNumber);
+        if (!number) return stepError(key,field("osNumber"),"Informe a OS no formato XXX/XX/XX.");
+        if (seen.has(number)) return stepError(key,field("osNumber"),"OS repetida. Agrupe os resultados desta ordem.");
+        seen.add(number);
+        if (!order.startTime) return stepError(key,field("startTime"),"Informe o horário inicial da OS.");
+        if (!order.endTime) return stepError(key,field("endTime"),"Informe o horário final da OS.");
+        if (!order.area.trim()) return stepError(key,field("area"),"Informe o batalhão de área / CPA da OS.");
+      }
+    }
+    const invalid = card.querySelector("input:invalid,select:invalid,textarea:invalid");
+    return !invalid || stepError(key,invalid,invalid.validationMessage);
+  }
 
-    // Indicadores numéricos são todos opcionais: campo vazio é tratado como zero.
-    // Preencha apenas o que tiver resultado.
-    return null;
+  function checkAllSteps() {
+    return launchSteps().filter(key => key !== "review").every(checkStep);
+  }
+
+  function nextStep() {
+    const steps = launchSteps();
+    const next = steps[steps.indexOf(currentStep)+1];
+    if (next && (next === "review" ? checkAllSteps() : checkStep(currentStep))) goStep(next);
+  }
+
+  function bindSteps() {
+    $("stepBack").onclick = () => {
+      const steps = launchSteps();
+      goStep(steps[steps.indexOf(currentStep)-1]);
+    };
+    $("stepNext").onclick = nextStep;
+    $("clearMobile").onclick = () => $("btnClearDraft").click();
+    $("launchForm").addEventListener("click", event => {
+      const button = event.target.closest("[data-goto]");
+      if (!button) return;
+      const key = button.dataset.goto;
+      if (key !== "review" || checkAllSteps()) goStep(key);
+    });
+    $("launchForm").addEventListener("input", () => { $("stepErr").textContent = ""; });
+  }
+
+  function reviewService() {
+    const op = $("fOperation").value;
+    const team = $("fTeam").value;
+    const values = collectCleanValues(op,team);
+    const ordersForShift = canCombine() ? serviceOrders : [];
+    const bo = state.formBos.filter(b => Object.values(b).some(Boolean));
+    const get = (v,k) => SCHEMA.TOTAIS[k] ? SCHEMA.TOTAIS[k].reduce((s,p)=>s+num(v[p]),0) : num(v[k]);
+    const part = (key,title,body) => `<div class="part">
+      <div class="row"><h4>${esc(title)}</h4><button type="button" class="link-action" data-goto="${key}">Editar</button></div>${body}</div>`;
+    const metrics = (activity,v) => sectionsFor(activity,team).flatMap(s=>s.fields)
+      .filter(f=>get(v,f.id))
+      .map(f=>`<div class="row"><span>${esc(f.label)}</span><b>${get(v,f.id).toLocaleString("pt-BR",{maximumFractionDigits:3})}</b></div>`).join("")
+      || "<small>Nenhum indicador preenchido.</small>";
+    const scores = [["Pessoas abordadas","r61"],["Veículos fiscalizados","r46"],["Autuações","r55"],["Veículos removidos","r36"]];
+    const header = [$("fCompany").value,formatDateBr($("fDate").value),team,$("fShift").value,op,
+      SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : ""];
+    const details = [[$("fStartTime").value,$("fEndTime").value].filter(Boolean).join(" – "),$("fArea").value,$("fLocation").value];
+    const orderDetails = ordersForShift.map(o=>part("orders","OS "+SCHEMA.numeroOS(o.osNumber),
+      "<small>"+esc([o.startTime,o.endTime,o.area].join(" · "))+"</small>"+metrics("OS - Ordens de Serviço",o.values))).join("");
+    const reports = bo.map(b=>"<p>"+esc([b.vehicle,b.ticket,b.nature,b.bopc,b.station].filter(Boolean).join(" · "))+"</p>").join("");
+    $("checkBody").innerHTML = `<div class="recap"><h4>Total do serviço</h4>
+      <div class="score"><span>Indicador</span><span>${canCombine()?"RDA":"Ativ."}</span><span>${canCombine()?"OS":"—"}</span><span>Total</span></div>
+      ${scores.map(([label,k])=>{
+        const a=get(values,k), b=ordersForShift.reduce((s,o)=>s+get(o.values,k),0);
+        return `<div class="score"><span>${label}</span><span>${a}</span><span>${canCombine()?b:"—"}</span><b>${a+b}</b></div>`;
+      }).join("")}</div>` +
+      part("service","Dados do serviço",`<small>${esc(header.filter(Boolean).join(" · "))}<br>${esc(details.filter(Boolean).join(" · "))}</small>`) +
+      part("results","Resultados · "+op,metrics(op,values)) +
+      (canCombine() ? orderDetails || part("orders","Ordem de serviço","<small>Nenhuma OS informada.</small>") : "") +
+      part("reports","BOs / BOPMs e observações",reports+"<small>"+esc($("fNotes").value||"Sem observações.")+"</small>");
   }
 
   function buildWhatsappText(item) {
@@ -2154,6 +2279,7 @@
     });
 
     bindServiceOrders();
+    bindSteps();
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
@@ -2259,6 +2385,7 @@
     });
 
     $("btnClearDraft").onclick = () => {
+      if ($("btnSubmitLaunch").disabled) return;
       if (!confirm("Limpar todos os valores preenchidos neste formulário?")) return;
       state.formValues = {};
       state.formBos = [];
@@ -2266,9 +2393,11 @@
       $("fArea").value = "";
       serviceOrders = [];
       state.requestKey = null;
-      state.foldRda = false;
       clearDraftForCurrentOp();
+      $("metricSearch").value = "";
+      currentStep = "service";
       renderLaunchFormView();
+      goStep("service");
       toast("Campos limpos.");
     };
 
@@ -2280,11 +2409,12 @@
 
     $("launchForm").onsubmit = async (e) => {
       e.preventDefault();
-      const errMsg = validateLaunchForm();
-      if (errMsg) {
-        toast(errMsg);
+      if ($("btnSubmitLaunch").disabled) return;
+      if (currentStep !== "review") {
+        nextStep();
         return;
       }
+      if (!checkAllSteps()) return;
 
       const op = $("fOperation").value;
       const team = $("fTeam").value;
@@ -2294,10 +2424,7 @@
       const btn = $("btnSubmitLaunch");
       const osNumber = SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : "";
       const batch = canCombine() ? serviceOrders.map(o=>({...o,osNumber:SCHEMA.numeroOS(o.osNumber)})) : [];
-      if (batch.some(o=>!o.area.trim())) return toast("Informe o batalhão de área / CPA de cada OS.");
-      if (batch.some(o=>!o.osNumber)) return toast("Informe o número de cada OS no formato XXX/XX/XX.");
       const numbers = batch.map(o=>o.osNumber);
-      if (new Set(numbers).size!==numbers.length) return toast("OS repetida. Agrupe os resultados da mesma ordem.");
       const unusual = [...numbers,osNumber].filter(n=>n && n.slice(-2)!==$("fDate").value.slice(2,4));
       const question = (unusual.length ? "Ano diferente do serviço em "+unusual.join(", ")+".\n" : "") +
         (batch.length ? "Salvar o RDA e as OS "+numbers.join(", ")+"?\n"+$("shiftTotal").textContent+
