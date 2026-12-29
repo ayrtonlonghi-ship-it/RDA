@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-11" />
+  <link rel="stylesheet" href="styles.css?v=d1-12" />
   <link rel="stylesheet" href="orders.css?v=1" />
 </head>
 <body>
@@ -716,8 +716,11 @@
                   <span class="step-num">02</span>
                   <h3>Resultados da atividade</h3>
                 </div>
-                <span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
+                <div><span class="pill-badge" id="filledCountBadge">0 campos preenchidos</span>
+                  <button type="button" class="btn btn-secondary btn-sm hidden" id="toggleRda">Recolher resultados</button></div>
               </div>
+              <strong id="regularTotal" class="hidden"></strong>
+              <div id="regularFields">
 
               <div class="search-box">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -731,13 +734,33 @@
               </p>
 
               <div id="metricSectionsWrap"></div>
+              </div>
             </div>
 
-            <!-- 03 OCORRÊNCIAS E BOS -->
+            <div class="card hidden" id="osQuestion">
+              <div class="step-header">
+                <div class="step-title-wrap"><span class="step-num">03</span><h3>Cumpriu ordem de serviço?</h3></div>
+                <div><button type="button" id="osYes">Sim</button> <button type="button" id="osNo">Não</button></div>
+              </div>
+              <div id="osBody" class="hidden">
+                <div class="auth-alert info"><strong>Não repita os resultados no RDA.</strong> Informe abaixo apenas o que foi feito durante cada OS. O sistema soma esses valores ao total do serviço uma única vez.</div>
+                <div id="serviceOrders"></div>
+                <button class="btn btn-secondary btn-sm" type="button" id="addOrder">+ Adicionar outra OS</button>
+              </div>
+              <div class="submit-bar"><strong id="shiftTotal" aria-live="polite"></strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="checkService">Conferir totais</button>
+              </div>
+              <dialog id="serviceReview"><h3>Conferência do serviço</h3>
+                <p id="serviceReviewText"></p>
+                <button class="btn btn-primary" type="button" id="closeReview">Voltar ao formulário</button>
+              </dialog>
+            </div>
+
+            <!-- OCORRÊNCIAS E BOS -->
             <div class="card">
               <div class="step-header">
                 <div class="step-title-wrap">
-                  <span class="step-num">03</span>
+                  <span class="step-num" id="boStep">03</span>
                   <h3>Ocorrências, BOs / BOPMs e observações</h3>
                 </div>
                 <button id="btnAddBo" class="btn btn-secondary btn-sm hidden" type="button">+ Adicionar BO / BOPM</button>
@@ -1138,7 +1161,7 @@
   <script src="config.js?v=d1-12"></script>
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=2"></script>
-  <script src="app.js?v=d1-25"></script>
+  <script src="app.js?v=d1-26"></script>
   <script src="publico.js?v=d1-14"></script>
 <script src="visual.js?v=2"></script>
 </body>

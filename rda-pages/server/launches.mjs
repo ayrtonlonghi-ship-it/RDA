@@ -212,3 +212,48 @@ async function setLaunchDeleted(db,p,user) {
   if (!results.length) throw new ApiFault('Lançamento indisponível para esta operação.',404);
   return ok({count:results.length});
 }
+
+// One statement for the entire shift. Each row remains a normal, independently editable launch.
+async function storeService(db,p,user) {
+  const base = cleanLaunch(p.registro);
+  if (p.registro.id || base.operation !== 'RDA' || publicTeamActivity(base.team) ||
+      typeof p.requestKey !== 'string' || !UUID.test(p.requestKey) ||
+      !Array.isArray(p.orders) || !p.orders.length) throw new ApiFault('Confira o serviço e as ordens informadas.');
+  checkInternal(base,user);
+  for (const key of ['re','idEscala','nome','atividade','pelotao']) delete base[key];
+  base.osNumber = '';
+  const operation = 'OS - Ordens de Serviço';
+  const allowed = schema.indicadoresEditaveis(operation,base.team);
+  const seen = new Set();
+  const rows = [base];
+  for (const order of p.orders) {
+    const {company,date,shift,team} = base;
+    const item = cleanLaunch({company,date,shift,team,operation,area:order?.area,
+      startTime:order?.startTime,endTime:order?.endTime,osNumber:order?.osNumber,values:order?.values});
+    checkInternal(item,user);
+    if (seen.has(item.osNumber)) throw new ApiFault('OS repetida. Agrupe os resultados da mesma ordem.');
+    if (Object.keys(item.values).some(id=>!allowed.has(id))) throw new ApiFault('Indicador incompatível com a OS.');
+    seen.add(item.osNumber);
+    rows.push(item);
+  }
+  const fingerprint = await hashToken(JSON.stringify(rows));
+  const now = new Date().toISOString();
+  const entries = rows.map((row,i)=>{
+    Object.assign(row,{id:crypto.randomUUID(),createdAt:now,updatedAt:now,version:1,
+      responsavelRe:user.re,responsavelNome:user.name});
+    return {data:JSON.stringify(row),search:launchSearch(row),id:row.id,
+      key:i ? p.requestKey+':'+i+':'+fingerprint : p.requestKey};
+  });
+  const result = await db.prepare(`INSERT INTO launches(id,day,re,data,officer_id,updated_at,updated_by,request_key,search_text)
+    SELECT json_extract(value,'$.id'),?,?,json_extract(value,'$.data'),?,?,?,
+      json_extract(value,'$.key'),json_extract(value,'$.search') FROM json_each(?)
+    WHERE NOT EXISTS (SELECT 1 FROM launches WHERE officer_id=? AND request_key=?)`)
+    .bind(base.date,user.re,user.id,now,user.id,JSON.stringify(entries),user.id,p.requestKey).run();
+  if (result.meta.changes) return ok({launch:{...base,responsavelTelefone:user.phone || ''},count:rows.length});
+  const prior = await db.prepare('SELECT data FROM launches WHERE officer_id=? AND request_key=?')
+    .bind(user.id,entries[1].key).first();
+  if (!prior) throw new ApiFault('Já houve outro envio. Confira Lançamentos antes de enviar novamente.',409);
+  const replay = await db.prepare('SELECT data FROM launches WHERE officer_id=? AND request_key=?').bind(user.id,p.requestKey).first();
+  if (!replay) throw new ApiFault('Confira o envio em Lançamentos.',409);
+  return ok({launch:JSON.parse(replay.data),count:rows.length});
+}

@@ -55,6 +55,7 @@ async function api(p, db, request, env, headers, ctx) {
       return listServiceOrders(db,p);
     case 'listCompanies': return ok({companies:companies.map(nome => ({nome}))});
     case 'getMonthlyInfo': return getMonthlyInfo(db,p);
+    case 'submitService': return storeService(db,p,user);
     case 'submitLaunch': return storeLaunch(db,p,user);
     case 'deleteLaunch': case 'restoreLaunch': case 'deleteLaunches': return setLaunchDeleted(db,p,user);
     case 'listLaunches': return listLaunches(db,p,user);

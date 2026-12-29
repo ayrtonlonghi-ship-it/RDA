@@ -1838,3 +1838,19 @@ body.pub-mode #publicScreen { display: block !important; }
   .chart-bar-col:nth-child(-n+7) .chart-tooltip { left:0; transform:none; }
   .chart-bar-col:nth-last-child(-n+6) .chart-tooltip { left:auto; right:0; transform:none; }
 }
+
+#osQuestion .step-header,#osQuestion .submit-bar {flex-wrap:wrap;gap:10px}
+#osQuestion .auth-alert {display:block}
+#osYes,#osNo {min-width:68px}
+.service-order + .service-order {margin-top:18px;border-top:1px solid #ddd;padding-top:14px}
+.service-order h3 {font-size:15px}
+.service-order .field-label input {margin-top:5px}
+.service-order .form-grid-4 {margin-bottom:14px}
+.service-order summary {cursor:pointer}
+.service-order summary span:first-child::before {content:"▸  "}
+.service-order details[open] summary span:first-child::before {content:"▾  "}
+#regularTotal,#shiftTotal {display:block;font-size:13px}
+#regularTotal {margin-bottom:12px}
+#serviceReview {margin:auto;border:0;border-radius:14px;padding:24px;color:#132139;max-width:94vw}
+#serviceReview::backdrop {background:#11182788}
+#serviceReviewText {margin:16px 0;white-space:pre-line}

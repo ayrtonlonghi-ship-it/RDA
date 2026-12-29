@@ -147,7 +147,7 @@
   // ===== API DO RDA =====
   async function apiCall(action, payload = {}, opts = {}) {
     const canRetry = !opts.retried && (payload.paged === true ||
-      (action === "submitLaunch" && payload.requestKey && !payload.registro?.id));
+      (["submitLaunch","submitService"].includes(action) && payload.requestKey && !payload.registro?.id));
     const retry = async () => {
       await new Promise(resolve => setTimeout(resolve, 1200 + Math.random() * 1000));
       return apiCall(action,payload,{...opts,retried:true});
@@ -217,6 +217,7 @@
     state.requestKey = null;
     state.selectedLaunchIds.clear();
     drafts.clear();
+    serviceOrders = [];
     viewSeq++;
     for (const id of ["lcTableBody","rmRecentBody","officersBody","dailySheetsBody","detailBody"]) {
       $(id).replaceChildren();
@@ -781,6 +782,125 @@
   }
 
   // ===== VIEW 3: NOVO LANÇAMENTO / EDIÇÃO =====
+  // Only new ordinary services can include OS. Saved rows use the existing edit screen.
+  let serviceOrders = [];
+  const osSections = SCHEMA.ATIVIDADES["OS - Ordens de Serviço"].sections;
+  const canCombine = () => !state.editingLaunch && $("fOperation").value === "RDA" && !isDejemDelegadaTeam($("fTeam").value);
+  function shiftSummary(values) {
+    const total = key => SCHEMA.TOTAIS[key].reduce((sum,id)=>sum+num(values[id]),0);
+    return num(values.r61)+" pessoas abordadas · "+total("r46")+" veículos fiscalizados · "+total("r55")+" autuações";
+  }
+
+  function updateServiceTotals() {
+    if (!canCombine()) return;
+    const combined = {...state.formValues};
+    serviceOrders.forEach((order,i)=>{
+      for (const [key,value] of Object.entries(order.values)) combined[key] = num(combined[key])+num(value);
+      const box = $("serviceOrders").children[i];
+      if (!box) return;
+      for (const input of box.querySelectorAll("[data-sum]")) {
+        input.value = SCHEMA.TOTAIS[input.dataset.sum].reduce((sum,id)=>sum+num(order.values[id]),0);
+      }
+      for (const section of box.querySelectorAll("details")) {
+        const count = [...section.querySelectorAll("[data-os-metric]")].filter(input=>+input.value).length;
+        section.querySelector(".pill-badge").textContent = count+(count===1?" preenchido":" preenchidos");
+      }
+    });
+    $("shiftTotal").textContent = "Total do serviço · "+shiftSummary(combined);
+    $("regularTotal").textContent = shiftSummary(state.formValues);
+  }
+
+  function renderServiceOrders() {
+    const visible = canCombine();
+    $("osQuestion").classList.toggle("hidden",!visible);
+    $("boStep").textContent = visible ? "04" : "03";
+    $("toggleRda").classList.toggle("hidden",!visible);
+    $("regularTotal").classList.toggle("hidden",!visible);
+    $("regularFields").classList.toggle("hidden",visible && state.foldRda);
+    $("toggleRda").textContent = state.foldRda ? "Editar resultados" : "Recolher resultados";
+    $("serviceOrders").replaceChildren();
+    if (!visible) return;
+    const active = !!serviceOrders.length;
+    $("osBody").classList.toggle("hidden",!active);
+    for (const [id,selected] of [["osYes",active],["osNo",!active]]) {
+      $(id).className = "btn btn-sm "+(selected?"btn-primary":"btn-secondary");
+      $(id).setAttribute("aria-pressed",selected);
+    }
+    $("serviceOrders").innerHTML = serviceOrders.map((order,i)=>`
+      <div class="service-order" data-order-index="${i}">
+        <div class="step-header"><h3>Ordem de serviço ${i+1}</h3>
+          <button type="button" class="link-action" data-remove-order>Remover</button></div>
+        <div class="form-grid-4">
+          ${[["osNumber","Número da OS","text"],["startTime","Horário inicial","time"],["endTime","Horário final","time"],["area","Batalhão de área / CPA","text"]].map(([key,label,type])=>`
+          <label class="field-label">${label} <span class="req-star">*</span>
+          <input class="input" type="${type}" required data-os-field="${key}" maxlength="200"
+            ${key==="osNumber"?'inputmode="numeric" placeholder="680/03/26"':''} value="${esc(order[key]||'')}"></label>`).join("")}
+        </div>
+        ${osSections.map((section,index)=>`
+          <details class="form-section-box" ${index===0?'open':''}>
+            <summary class="form-section-head"><span>${esc(section.title)}</span><span class="pill-badge"></span></summary>
+            <div class="form-section-grid">${section.fields.map(f=>`
+              <label class="metric-item ${f.autoTotal?'locked':''}">
+                <span class="metric-item-label">${esc(f.label)}${f.autoTotal?' · Total automático':''}</span>
+                <input class="input metric-num-input" type="number" min="0" max="1000000" step="${f.step||1}" placeholder="0"
+                ${f.autoTotal?'readonly data-sum':'data-os-metric'}="${f.id}" value="${esc(String(order.values[f.id]??''))}">
+              </label>`).join("")}</div>
+          </details>`).join("")}
+      </div>`).join("");
+    updateServiceTotals();
+  }
+
+  function bindServiceOrders() {
+    $("toggleRda").onclick = ()=>{
+      state.foldRda = !state.foldRda;
+      $("regularFields").classList.toggle("hidden",state.foldRda);
+      $("toggleRda").textContent = state.foldRda ? "Editar resultados" : "Recolher resultados";
+    };
+    function add() {
+      serviceOrders.push({area:$("fArea").value,values:{}});
+      renderServiceOrders();
+      saveDraft();
+      $("serviceOrders").lastElementChild.querySelector("input").focus();
+    }
+    $("osYes").onclick = ()=>{ if (!serviceOrders.length) add(); };
+    $("addOrder").onclick = add;
+    $("osNo").onclick = ()=>{
+      if (serviceOrders.length && confirm("Remover todas as OS deste formulário? Os resultados do RDA serão mantidos.")) {
+        serviceOrders = [];
+        renderServiceOrders();
+        saveDraft();
+      }
+    };
+    $("serviceOrders").onclick = e=>{
+      if (!e.target.closest("[data-remove-order]") || !confirm("Remover esta OS do formulário?")) return;
+      serviceOrders.splice(Number(e.target.closest("[data-order-index]").dataset.orderIndex),1);
+      renderServiceOrders();
+      saveDraft();
+    };
+    $("serviceOrders").oninput = e=>{
+      const input = e.target;
+      const order = serviceOrders[input.closest("[data-order-index]").dataset.orderIndex];
+      const {osField,osMetric} = input.dataset;
+      if (osField==="osNumber") $("fOsNumber").oninput(e);
+      if (osField) order[osField] = input.value;
+      if (osMetric) {
+        if (input.value==="") delete order.values[osMetric];
+        else order.values[osMetric] = Number(input.value);
+      }
+      updateServiceTotals();
+      saveDraft();
+    };
+    $("serviceOrders").addEventListener("invalid",e=>{const d=e.target.closest("details"); if (d) d.open=true;},true);
+    $("checkService").onclick = ()=>{
+      const rows = ["RDA · "+shiftSummary(state.formValues),
+        ...serviceOrders.map((o,i)=>"OS "+(o.osNumber||i+1)+" · "+shiftSummary(o.values)),$("shiftTotal").textContent];
+      $("serviceReviewText").textContent = rows.join("\n\n");
+      $("serviceReview").showModal();
+    };
+    $("closeReview").onclick = ()=>$("serviceReview").close();
+  }
+
+
   let editingOrder = false;
   function startNewLaunch() {
     editingOrder = false;
@@ -878,6 +998,8 @@
         area: $("fArea").value,
         osNumber: $("fOsNumber").value,
         notes: $("fNotes").value,
+        orders: op==="RDA" ? serviceOrders : [],
+        requestKey: state.requestKey,
         values: state.formValues,
         bo: state.formBos
       }));
@@ -886,11 +1008,16 @@
 
   function loadDraftForCurrentOp() {
     if (state.editingLaunch) return;
+    serviceOrders = [];
+    state.foldRda = false;
+    state.requestKey = null;
     const op = $("fOperation").value || "RDA";
     try {
       const raw = drafts.get(draftStorageKey(op));
       if (!raw) return;
       const d = JSON.parse(raw);
+      serviceOrders = d.orders || [];
+      state.requestKey = d.requestKey || null;
       if (d.date) $("fDate").value = d.date;
       if (listaCompanhias().some(unit => unit.nome === d.company)) {
         $("fCompany").value = d.company;
@@ -995,6 +1122,7 @@
 
     applyTeamShiftRules();
     renderMetricSections();
+    renderServiceOrders();
     renderBoRows();
     renderLaunchWarnings();
   }
@@ -1010,6 +1138,7 @@
 
     $("metricHelperText").innerHTML = `Campos da atividade <strong>${esc(op)}</strong>. Todos os indicadores são opcionais: preencha apenas o que tiver resultado — campo vazio é tratado como zero. Totais são calculados automaticamente.`;
 
+    if (canCombine()) $("metricHelperText").textContent = "Informe apenas os resultados obtidos fora das OS. Registre cada ordem no passo 03. Campos vazios valem zero.";
     let totalFilled = 0;
     const html = sections.map((sec, idx) => {
       const secKey = `${op}::${sec.title}`;
@@ -2025,6 +2154,7 @@
       if (closeTarget) $(closeTarget.dataset.closeModal).classList.add("hidden");
     });
 
+    bindServiceOrders();
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
@@ -2036,6 +2166,9 @@
         $("fTeam").value = opcoes.includes(equipeAnterior) ? equipeAnterior : "";
         // Batalhão de área padrão acompanha a companhia ("1º BPTran / 3ª Cia")
         if (/^1º BPTran \/ /.test($("fArea").value || "")) $("fArea").value = `1º BPTran / ${$("fCompany").value}`;
+        for (const order of serviceOrders) {
+          if (SCHEMA.COMPANHIAS.some(c=>order.area==="1º BPTran / "+c)) order.area=$("fArea").value;
+        }
         applyTeamShiftRules();
         renderLaunchFormView();
         saveDraft();
@@ -2085,6 +2218,7 @@
       const id = inp.dataset.metricId;
       state.formValues[id] = inp.value;
       recalcFormTotals();
+      updateServiceTotals();
       const op = $("fOperation").value;
       let filled = 0;
       sectionsFor(op, $("fTeam").value).forEach(s => s.fields.forEach(f => {
@@ -2135,6 +2269,9 @@
       state.formValues = {};
       state.formBos = [];
       $("fNotes").value = "";
+      serviceOrders = [];
+      state.requestKey = null;
+      state.foldRda = false;
       clearDraftForCurrentOp();
       renderLaunchFormView();
       toast("Campos limpos.");
@@ -2161,10 +2298,15 @@
 
       const btn = $("btnSubmitLaunch");
       const osNumber = SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : "";
-      const differentYear = osNumber && osNumber.slice(-2) !== $("fDate").value.slice(2,4);
-      const question = differentYear
-        ? "O ano da OS "+osNumber+" é diferente do ano do serviço. Confirma o envio com esse número?"
-        : "Confirma o envio dos dados do serviço?";
+      const batch = canCombine() ? serviceOrders.map(o=>({...o,osNumber:SCHEMA.numeroOS(o.osNumber)})) : [];
+      if (batch.some(o=>!o.osNumber || !o.area.trim())) return toast("Informe a área e o número de cada OS no formato 680/03/26.");
+      const numbers = batch.map(o=>o.osNumber);
+      if (new Set(numbers).size!==numbers.length) return toast("OS repetida. Agrupe os resultados da mesma ordem.");
+      const unusual = [...numbers,osNumber].filter(n=>n && n.slice(-2)!==$("fDate").value.slice(2,4));
+      const question = (unusual.length ? "Ano diferente do serviço em "+unusual.join(", ")+".\n" : "") +
+        (batch.length ? "Salvar o RDA e as OS "+numbers.join(", ")+"?\n"+$("shiftTotal").textContent+
+          "\nConfira se não repetiu os resultados das OS no RDA. Depois, edite cada registro separadamente em Lançamentos."
+          : "Confirma o envio dos dados do serviço?");
       if (btn.disabled || !confirm(question)) return;
       btn.disabled = true;
       btn.textContent = "Enviando...";
@@ -2191,10 +2333,12 @@
         };
 
         state.requestKey ||= crypto.randomUUID();
-        const res = await apiCall("submitLaunch", { registro:payload, requestKey:state.requestKey,
+        saveDraft();
+        const res = await apiCall(batch.length ? "submitService" : "submitLaunch", {
+          registro:payload, orders:batch.length ? batch : undefined, requestKey:state.requestKey,
           expectedVersion: state.editingLaunch ? Number(state.editingLaunch.version) || 1 : undefined });
         state.requestKey = null;
-        clearDraftForCurrentOp();
+        if (!state.editingLaunch) clearDraftForCurrentOp();
         state.editingLaunch = null;
         if (editingOrder) {
           editingOrder = false;
@@ -2212,9 +2356,9 @@
           state.launches = [res.launch, ...(state.launches || []).filter(l => l.id !== res.launch.id)];
         }
 
-        toast("Lançamento salvo no banco D1.");
+        toast(batch.length ? "RDA e "+batch.length+" OS salvos. Para corrigir, edite cada registro separadamente." : "Lançamento salvo no banco D1.");
         setView("lancamentos");
-        if (res.launch && res.launch.id) openDetailModal(res.launch.id);
+        if (!batch.length && res.launch && res.launch.id) openDetailModal(res.launch.id);
       } catch (err) {
         toast(err.message);
       } finally {

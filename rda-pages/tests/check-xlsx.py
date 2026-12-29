@@ -109,3 +109,14 @@ for tab in (19,33):
     _, monthly_cells = read_sheet(base/'pontos-MENSAL.xlsx',tab)
     assert [int(monthly_cells[c+'9'].findtext('{*}v')) for c in 'CDEFGHI'] == [35,30,22,26,15,5,133]
     assert int(monthly_cells['E59'].findtext('{*}v')) == 33
+
+# A single shift with an OS must contribute once to each consolidated result.
+for model, tab, col in [('2CIA',1,'E'),('BTL',1,'H'),('BTL',1,'W'),('MENSAL',32,'D'),('MENSAL',33,'I')]:
+    _, result = read_sheet(base/f'os-{model}.xlsx',tab)
+    assert [int(result[col+row].findtext('{*}v')) for row in ('61','46','55')] == [35,18,8]
+_, regular = read_sheet(base/'os-2CIA.xlsx',1)
+assert [int(regular[c+'61'].findtext('{*}v')) for c in 'CD'] == [20,15]
+assert "'OS - Ordens de Serviço'!I6" in regular['D61'].findtext('{*}f')
+_, os_cells = read_sheet(base/'os-2CIA.xlsx',12)
+assert os_cells['C3'].findtext('.//{*}t') == '680/03/25'
+assert int(os_cells['I6'].findtext('{*}v')) == 15

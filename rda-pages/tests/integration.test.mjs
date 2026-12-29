@@ -329,6 +329,37 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.deepEqual(orders.items.map(item=>item.id),[created.launch.id]);
   await a('deleteLaunch',{id:created.launch.id,expectedVersion:1});
   assert.equal((await a('listServiceOrders',range)).items.length,0);
+  const combined = {
+    requestKey:randomUUID(),registro:{...base,date:range.start,values:{r61:20,r39:10,r51:5}},
+    orders:[{osNumber:'6800325',startTime:'08:00',endTime:'09:00',area:'Área de teste',values:{r61:15,r39:8,r51:3}}]
+  };
+  const order = combined.orders[0];
+  for (const invalid of [{osNumber:'680/03/25'},{osNumber:'erro'},{osNumber:'6820325',values:{r9:4}},{osNumber:'6830325',area:''}]) {
+    await a('submitService',{...combined,orders:[order,{...order,...invalid}]},400);
+  }
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM launches WHERE request_key=?').bind(combined.requestKey).first()).n,0);
+  const [one,two] = await Promise.all([a('submitService',combined),a('submitService',combined)]);
+  assert.equal(one.launch.id,two.launch.id);
+  const saved = (await db.prepare('SELECT data FROM launches WHERE request_key LIKE ? ORDER BY length(request_key)')
+    .bind(combined.requestKey+'%').all()).results.map(row=>JSON.parse(row.data));
+  assert.equal(saved.length,2);
+  assert.equal(saved[1].osNumber,'680/03/25');
+  assert.equal(saved[1].bo.length,0);
+  assert.equal(saved[1].responsavelRe,saved[0].responsavelRe);
+  assert.equal((await a('listServiceOrders',range)).items.length,1);
+  for (const [unit,key] of [['2ª Cia','2CIA'],['ALL','BTL'],[null,'MENSAL']]) {
+    const model = (await readFile('templates/RDA_MODELO_'+key+'.xlsx')).toString('base64');
+    const workbook = await assembleWorkbook({period:unit ? range.start : '2025-12',company:unit,items:saved,model});
+    await writeFile('test-results/os-'+key+'.xlsx',workbook);
+  }
+  const changed = await a('submitLaunch',{registro:{...saved[1],values:{r61:16}},expectedVersion:1});
+  assert.equal(changed.launch.values.r61,16);
+  await a('deleteLaunches',{ids:saved.map(row=>row.id)});
+  const multi = await a('submitService',{...combined,requestKey:randomUUID(),orders:[order,{...order,osNumber:'6810325'}]});
+  assert.equal(multi.count,3);
+  const both = (await a('listServiceOrders',range)).items;
+  assert.equal(both.length,2);
+  await a('deleteLaunches',{ids:[multi.launch.id,...both.map(row=>row.id)]});
   await db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<405)
     INSERT INTO launches(id,day,re,data) SELECT 'os-'||i,?,?,? FROM seq`)
     .bind(range.end,admin.re,JSON.stringify({...serviceOrder,date:range.end})).run();
