@@ -71,6 +71,12 @@ function checkInternal(launch,user,previous) {
   if (!cfg || (!schema.equipesDaCompanhia(launch.company).includes(launch.team) && launch.team !== previous?.team)) {
     throw new ApiFault('Confira a atividade e a equipe do serviço.');
   }
+  if (launch.bo.length && schema.indicadoresEditaveis(launch.operation,launch.team).has('r8')) {
+    if (launch.bo.some(record => !boKeys.some(key => record[key]))) {
+      throw new ApiFault('Preencha ou remova os BOs / BOPMs em branco.');
+    }
+    launch.values.r8 = launch.bo.length;
+  }
   if (cfg.hasOsNumber) {
     launch.osNumber = schema.numeroOS(launch.osNumber);
     if (!launch.osNumber) throw new ApiFault('Informe a OS no formato XXX/XX/XX. Coloque a descrição em Observações.');

@@ -1116,7 +1116,14 @@
     renderSteps();
   }
 
+  function countReports() {
+    return state.formBos.length && SCHEMA.indicadoresEditaveis($("fOperation").value,$("fTeam").value).has("r8")
+      ? state.formBos.length : 0;
+  }
+
   function renderMetricSections() {
+    const reports = countReports();
+    if (reports) state.formValues.r8 = String(reports);
     const op = $("fOperation").value || "RDA";
     const team = $("fTeam").value || "";
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
@@ -1147,8 +1154,8 @@
         <div class="form-section-grid">
           ${matchingFields.map(f => {
             const val = state.formValues[f.id] !== undefined ? state.formValues[f.id] : "";
-            const isLocked = !!f.lockedInRda || !!f.autoTotal;
-            const subNote = f.lockedInRda
+            const isLocked = !!f.lockedInRda || !!f.autoTotal || (f.id === "r8" && reports > 0);
+            const subNote = f.id === "r8" && reports ? '<div class="metric-item-sub">Calculado pelos BOs / BOPMs adicionados</div>' : f.lockedInRda
               ? `<div class="metric-item-sub">Não precisa preencher (somado das operações)</div>`
               : f.autoTotal
                 ? `<div class="metric-item-sub">Calculado automaticamente</div>`
@@ -1203,7 +1210,9 @@
       wrap.innerHTML = `<p class="page-sub" style="margin-bottom:8px;">Nenhum BO / BOPM adicionado. Clique em "+ Adicionar BO / BOPM" se houver ocorrência — ela vai para o quadro de BOs da aba RDA da ${esc(($("fCompany") && $("fCompany").value) || "companhia")}.</p>`;
       return;
     }
-    wrap.innerHTML = state.formBos.map((b, i) => `
+    const count = countReports();
+    const summary = count ? `<p class="page-sub" role="status">Quantidade de ocorrências atendidas: <strong id="boCount">${count}</strong> · Atualizada automaticamente, uma por BO / BOPM.</p>` : "";
+    wrap.innerHTML = summary + state.formBos.map((b, i) => `
       <div class="bo-row" data-bo-index="${i}">
         <div class="field-group">
           <label class="field-label">VTR</label>
@@ -1243,6 +1252,7 @@
         if (Number.isFinite(n) && n >= 0) clean[id] = n;
       }
     });
+    if (countReports()) clean.r8 = state.formBos.length;
     return clean;
   }
 
@@ -1350,6 +1360,11 @@
         if (!order.endTime) return stepError(key,field("endTime"),"Informe o horário final da OS.");
         if (!order.area.trim()) return stepError(key,field("area"),"Informe o batalhão de área / CPA da OS.");
       }
+    }
+    if (key === "reports" && countReports()) {
+      const empty = state.formBos.findIndex(b => ![b.vehicle,b.ticket,b.nature,b.bopc,b.station].some(value => String(value ?? "").trim()));
+      if (empty >= 0) return stepError(key,card.querySelectorAll("[data-bo-field=vehicle]")[empty],
+        "Preencha ou remova o BO / BOPM nº " + (empty+1) + " antes de revisar.");
     }
     const invalid = card.querySelector("input:invalid,select:invalid,textarea:invalid");
     return !invalid || stepError(key,invalid,invalid.validationMessage);
@@ -2358,7 +2373,9 @@
     });
 
     $("btnAddBo").onclick = () => {
+      if (state.formBos.length >= 50) return toast("Limite de 50 BOs / BOPMs por lançamento.");
       state.formBos.push({ vehicle: "", ticket: "", nature: "", station: "", bopc: "" });
+      renderMetricSections();
       renderBoRows();
       saveDraft();
     };
@@ -2378,7 +2395,9 @@
     $("boListWrap").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-remove-bo]");
       if (!btn) return;
+      if (countReports() === 1) delete state.formValues.r8;
       state.formBos.splice(Number(btn.dataset.removeBo), 1);
+      renderMetricSections();
       renderBoRows();
       renderLaunchWarnings();
       saveDraft();

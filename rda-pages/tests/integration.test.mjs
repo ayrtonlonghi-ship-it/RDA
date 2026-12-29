@@ -111,7 +111,9 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
 
   const requestKey = randomUUID();
   await b('submitLaunch',{registro:{...base,area:'   '},requestKey:randomUUID()},400);
+  await b('submitLaunch',{registro:{...base,bo:[{nature:'  '}]},requestKey:randomUUID()},400);
   const {launch} = await b('submitLaunch',{registro:base,requestKey});
+  assert.equal(launch.values.r8,1);
   await b('submitLaunch',{registro:{...base,team:'DELEGADA MATUTINA'},requestKey:randomUUID()},400);
   assert.equal((await b('submitLaunch',{registro:base,requestKey})).launch.id,launch.id);
   assert.equal(launch.responsavelTelefone,'5511900000001');
@@ -278,7 +280,8 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await employee('login',{re:volunteer.re,password:temporary});
   const lastPassword = secret();
   await employee('changePassword',{currentPassword:temporary,newPassword:lastPassword});
-  const coverage = await employee('submitLaunch',{registro:{...base,company:'1ª Cia'},requestKey:randomUUID()});
+  const coverage = await employee('submitLaunch',{registro:{...base,company:'1ª Cia',bo:[{nature:'A'},{nature:'B'}],values:{r8:9}},requestKey:randomUUID()});
+  assert.equal(coverage.launch.values.r8,2);
   assert.equal(coverage.launch.company,'1ª Cia');
   assert.equal((await employee('me')).user.companhia,'2ª Cia');
   const moved = await employee('submitLaunch',{registro:{...base,id:coverage.launch.id,company:'3ª Cia'},expectedVersion:1});
