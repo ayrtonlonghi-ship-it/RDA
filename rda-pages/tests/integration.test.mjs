@@ -14,7 +14,7 @@ const admin = {id:randomUUID(),re:'900999-0',password:secret()};
 const volunteer = {re:'900998-0',password:secret()};
 const month = '2026-02';
 const date = month+'-18';
-const base = {company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',values:{r51:2,r111:0.25},
+const base = {company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',area:'Área fictícia',values:{r51:2,r111:0.25},
   notes:'=Fórmula de teste',bo:[{nature:'L12',vehicle:'T-FICTÍCIA',ticket:'00013',station:'DP FICTÍCIO',bopc:'BO FICTÍCIO'}]};
 
 test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha de auditoria', async t => {
@@ -110,6 +110,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await b('listLaunches',{month})).total,0);
 
   const requestKey = randomUUID();
+  await b('submitLaunch',{registro:{...base,area:'   '},requestKey:randomUUID()},400);
   const {launch} = await b('submitLaunch',{registro:base,requestKey});
   await b('submitLaunch',{registro:{...base,team:'DELEGADA MATUTINA'},requestKey:randomUUID()},400);
   assert.equal((await b('submitLaunch',{registro:base,requestKey})).launch.id,launch.id);
@@ -144,9 +145,10 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await a('listDailySheets',{month,company:'2ª Cia'})).days[0].totalCount,3);
 
   const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
-  const pub = {company:'2ª Cia',atividade:'DEJEM',date:day,shift:'Matutino',location:'TESTE',
+  const pub = {company:'2ª Cia',atividade:'DEJEM',area:'Área fictícia',date:day,shift:'Matutino',location:'TESTE',
     startTime:'08:00',endTime:'12:00',nome:'PESSOA FICTÍCIA',re:'900997-0',idEscala:'ESCALA-TESTE',values:{r51:3}};
   const code = newCode();
+  await unauth('publicSubmitDejemDelegada',{registro:{...pub,area:undefined},correctionCode:code},400);
   const submitted = (await unauth('publicSubmitDejemDelegada',{registro:pub,correctionCode:code})).launch;
   assert.ok(!Object.hasOwn(submitted,'responsavelTelefone'));
   assert.equal(submitted.operation,'RDA');

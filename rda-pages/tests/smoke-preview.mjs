@@ -35,7 +35,7 @@ const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).for
 const month = date.slice(0,7);
 const company = '2ª Cia';
 const {launch} = await api('submitLaunch',{requestKey:randomUUID(),
-  registro:{date,company,team:'ADM',operation:'RDA',shift:'Matutino',values:{r51:3},notes:'Validação com dado fictício'}});
+  registro:{date,company,team:'ADM',operation:'RDA',area:'Área fictícia',shift:'Matutino',values:{r51:3},notes:'Validação com dado fictício'}});
 try {
   assert.ok((await api('listLaunches',{month})).launches.some(row => row.id === launch.id));
   assert.ok((await api('getLaunchSummary',{month})).groups.some(group => group.values.r51 >= 3));

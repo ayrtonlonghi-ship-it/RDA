@@ -834,7 +834,7 @@
           ${[["osNumber","Número da OS","text"],["startTime","Horário inicial","time"],["endTime","Horário final","time"],["area","Batalhão de área / CPA","text"]].map(([key,label,type])=>`
           <label class="field-label">${label} <span class="req-star">*</span>
           <input class="input" type="${type}" required data-os-field="${key}" maxlength="200"
-            ${key==="osNumber"?'inputmode="numeric" placeholder="680/03/26"':''} value="${esc(order[key]||'')}"></label>`).join("")}
+            ${key==="osNumber"?'inputmode="numeric" placeholder="XXX/XX/XX"':''} value="${esc(order[key]||'')}"></label>`).join("")}
         </div>
         ${osSections.map((section,index)=>`
           <details class="form-section-box" ${index===0?'open':''}>
@@ -857,7 +857,7 @@
       $("toggleRda").textContent = state.foldRda ? "Editar resultados" : "Recolher resultados";
     };
     function add() {
-      serviceOrders.push({area:$("fArea").value,values:{}});
+      serviceOrders.push({area:"",values:{}});
       renderServiceOrders();
       saveDraft();
       $("serviceOrders").lastElementChild.querySelector("input").focus();
@@ -928,7 +928,7 @@
     $("fStartTime").value = "";
     $("fEndTime").value = "";
     $("fLocation").value = "";
-    $("fArea").value = `1º BPTran / ${compUser}`;
+    $("fArea").value = "";
     $("fOsNumber").value = "";
     $("fNotes").value = "";
     $("metricSearch").value = "";
@@ -1024,7 +1024,6 @@
         const team = $("fTeam").value;
         populateTeamOptions($("fTeam"),d.company);
         if (equipesDe(d.company).includes(team)) $("fTeam").value = team;
-        $("fArea").value = `1º BPTran / ${d.company}`;
       }
       if (equipesDe($("fCompany").value).includes(d.team)) $("fTeam").value = d.team;
       if (d.shift) $("fShift").value = d.shift;
@@ -1268,6 +1267,7 @@
     }
     if (!team) return "Selecione a equipe / pelotão.";
     if (!shift) return "Selecione o turno do serviço.";
+    if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
 
     const cfg = SCHEMA.ATIVIDADES[op];
     if (cfg && cfg.requiresShift3 && !["Matutino", "Vespertino", "Noturno"].includes(shift)) {
@@ -1277,10 +1277,9 @@
     if (cfg && op !== "RDA" && !cfg.requiresShift3) {
       if (cfg.hasOsNumber && !SCHEMA.numeroOS($("fOsNumber").value)) {
         $("fOsNumber").focus();
-        return "Informe a OS no formato 680/03/26. Use Observações para a descrição.";
+        return "Informe a OS no formato XXX/XX/XX. Use Observações para a descrição.";
       }
       if (!cfg.hasOsNumber && !$("fLocation").value.trim()) return "Informe o local / endereço da operação.";
-      if (!$("fArea").value.trim()) return "Informe o batalhão de área / CPA.";
       if (!$("fStartTime").value || !$("fEndTime").value) return "Informe o horário inicial e o final da operação.";
     }
 
@@ -2164,11 +2163,6 @@
         if ($("fTeam").disabled && isDejemDelegadaTeam(equipeAnterior)) $("fTeam").add(new Option("Operação sem equipe",equipeAnterior));
         const opcoes = Array.from($("fTeam").options).map(o => o.value);
         $("fTeam").value = opcoes.includes(equipeAnterior) ? equipeAnterior : "";
-        // Batalhão de área padrão acompanha a companhia ("1º BPTran / 3ª Cia")
-        if (/^1º BPTran \/ /.test($("fArea").value || "")) $("fArea").value = `1º BPTran / ${$("fCompany").value}`;
-        for (const order of serviceOrders) {
-          if (SCHEMA.COMPANHIAS.some(c=>order.area==="1º BPTran / "+c)) order.area=$("fArea").value;
-        }
         applyTeamShiftRules();
         renderLaunchFormView();
         saveDraft();
@@ -2269,6 +2263,7 @@
       state.formValues = {};
       state.formBos = [];
       $("fNotes").value = "";
+      $("fArea").value = "";
       serviceOrders = [];
       state.requestKey = null;
       state.foldRda = false;
@@ -2299,7 +2294,8 @@
       const btn = $("btnSubmitLaunch");
       const osNumber = SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : "";
       const batch = canCombine() ? serviceOrders.map(o=>({...o,osNumber:SCHEMA.numeroOS(o.osNumber)})) : [];
-      if (batch.some(o=>!o.osNumber || !o.area.trim())) return toast("Informe a área e o número de cada OS no formato 680/03/26.");
+      if (batch.some(o=>!o.area.trim())) return toast("Informe o batalhão de área / CPA de cada OS.");
+      if (batch.some(o=>!o.osNumber)) return toast("Informe o número de cada OS no formato XXX/XX/XX.");
       const numbers = batch.map(o=>o.osNumber);
       if (new Set(numbers).size!==numbers.length) return toast("OS repetida. Agrupe os resultados da mesma ordem.");
       const unusual = [...numbers,osNumber].filter(n=>n && n.slice(-2)!==$("fDate").value.slice(2,4));

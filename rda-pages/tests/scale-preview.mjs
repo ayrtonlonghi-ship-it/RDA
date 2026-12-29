@@ -62,7 +62,7 @@ try {
   let staged;
   for(const size of [40,80,160,400]){
     staged=Array.from({length:size},(_,i)=>['submitLaunch',{requestKey:randomUUID(),registro:{
-      date:fixtureDate,company:companies[i%4],operation:'RDA',team:'ADM',shift:'Matutino',
+      date:fixtureDate,company:companies[i%4],operation:'RDA',area:'Área fictícia',team:'ADM',shift:'Matutino',
       notes:'TESTE FICTÍCIO DE CARGA '+run,values:{r51:1}}},true]);
     data.push((await wave('autenticado',staged)).report);
   }
@@ -71,7 +71,7 @@ try {
   if(repeated.report.success===40) assert.equal(new Set(repeated.results.map(item=>item.id)).size,20);
   const publicRequests=Array.from({length:120},(_,i)=>['publicSubmitDejemDelegada',{
     correctionCode:randomBytes(32).toString('base64url'),
-    registro:{date:today,company:companies[i%4],atividade:'DEJEM',shift:'Matutino',
+    registro:{date:today,company:companies[i%4],atividade:'DEJEM',area:'Área fictícia',shift:'Matutino',
       nome:'USUÁRIO FICTÍCIO',re:String(publicSeed+i)+'-0',idEscala:'TESTE CARGA '+run,
       location:'LOCAL FICTÍCIO',startTime:'08:00',endTime:'12:00',values:{r51:1}}
   },false]);

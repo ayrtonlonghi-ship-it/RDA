@@ -59,7 +59,7 @@ test('pico de quatro companhias, correções e fechamento de 15 mil registros', 
   assert.ok(logins.every(reply=>reply.user.role==='Policial'));
   await officers[0]('exportMonthlyXlsx',{month:'2026-03',paged:true},403);
   const date = '2026-03-05';
-  const base = {date,operation:'RDA',team:'ADM',shift:'Matutino',values:{r51:2,r52:1},notes:'VOLUME FICTÍCIO'};
+  const base = {date,operation:'RDA',area:'Área fictícia',team:'ADM',shift:'Matutino',values:{r51:2,r52:1},notes:'VOLUME FICTÍCIO'};
   const requests=companies.flatMap((company,n)=>Array.from({length:100},(_,index)=>({
     api:officers[n], requestKey:randomUUID(), registro:{...base,company,notes:base.notes+' '+index}
   })));
@@ -86,7 +86,7 @@ test('pico de quatro companhias, correções e fechamento de 15 mil registros', 
   assert.equal(stats.groups[0].values.r52,400);
 
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
-  const pubBase={date:today,team:'ADM',nome:'PESSOA FICTÍCIA',atividade:'DEJEM',idEscala:'TESTE',
+  const pubBase={date:today,team:'ADM',nome:'PESSOA FICTÍCIA',atividade:'DEJEM',area:'Área fictícia',idEscala:'TESTE',
     shift:'Matutino',location:'LOCAL FICTÍCIO',startTime:'08:00',endTime:'12:00',values:{r51:1}};
   const publicBurst = Array.from({length:160},(_,i)=>({
     registro:{...pubBase,company:companies[i%4],re:String(980000+i)+'-0'},correctionCode:secret(32)

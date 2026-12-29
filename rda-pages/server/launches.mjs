@@ -23,6 +23,7 @@ function cleanLaunch(raw) {
     'location','area','startTime','endTime','osNumber','notes']) {
     item[key] = trim(raw[key],key === 'notes' ? 8000 : 200);
   }
+  if (!item.area) throw new ApiFault('Informe o batalhão de área / CPA.');
   item.re = normalizeRe(raw.re);
   item.idEscala = item.idEscala.toUpperCase();
   if (!validDate(item.date) || !companies.includes(item.company) || !schema.TURNOS.includes(item.shift)) {
@@ -72,10 +73,10 @@ function checkInternal(launch,user,previous) {
   }
   if (cfg.hasOsNumber) {
     launch.osNumber = schema.numeroOS(launch.osNumber);
-    if (!launch.osNumber) throw new ApiFault('Informe a OS no formato 680/03/26. Coloque a descrição em Observações.');
+    if (!launch.osNumber) throw new ApiFault('Informe a OS no formato XXX/XX/XX. Coloque a descrição em Observações.');
   }
   if (launch.operation !== 'RDA' && !cfg.requiresShift3 &&
-      (!(cfg.hasOsNumber ? launch.osNumber : launch.location) || !launch.area || !launch.startTime || !launch.endTime)) {
+      (!(cfg.hasOsNumber ? launch.osNumber : launch.location) || !launch.startTime || !launch.endTime)) {
     throw new ApiFault('Preencha a identificação, a área e os horários da operação.');
   }
   if (launch.operation === 'RDA' && /^(DEJEM|DELEGADA)\b/i.test(launch.team)) launch.routingVersion = 1;

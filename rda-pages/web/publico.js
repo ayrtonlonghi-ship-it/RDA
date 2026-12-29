@@ -442,6 +442,7 @@
       return { msg: "Informe a data em que o serviço começou: hoje ou ontem. Datas anteriores devem ser lançadas por uma administradora.", el: markInvalid($("pubDate")) };
     }
     if (!h.shift) return { msg: "Selecione o turno do serviço.", el: markInvalid($("pubShift")) };
+    if (!h.area) return { msg: "Informe o batalhão de área / CPA.", el: markInvalid($("pubArea")) };
     if (!h.location) return { msg: "Informe o local / endereço.", el: markInvalid($("pubLocation")) };
     if (!h.startTime) return { msg: "Informe o horário inicial.", el: markInvalid($("pubStart")) };
     if (!h.endTime) return { msg: "Informe o horário final.", el: markInvalid($("pubEnd")) };

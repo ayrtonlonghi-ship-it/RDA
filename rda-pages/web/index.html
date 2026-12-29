@@ -252,8 +252,8 @@
               <input id="pubLocation" class="input" type="text" placeholder="Informe o endereço da operação" maxlength="200" />
             </div>
             <div class="field-group">
-              <label class="field-label" for="pubArea">Batalhão de área / CPA</label>
-              <input id="pubArea" class="input" type="text" maxlength="200" />
+              <label class="field-label" for="pubArea">Batalhão de área / CPA <span class="req">*</span></label>
+              <input id="pubArea" required class="input" type="text" maxlength="200" />
             </div>
             <div class="pub-grid-2">
               <div class="field-group">
@@ -693,13 +693,13 @@
 
               <div class="form-grid-2" style="margin-top:12px;">
                 <div class="field-group">
-                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star hidden" data-req-op>*</span></label>
-                  <input id="fArea" class="input" type="text" placeholder="Ex.: 1º BPTran / 2ª Cia ou 4º BPM/M" />
+                  <label class="field-label" for="fArea">Batalhão de área / CPA <span class="req-star">*</span></label>
+                  <input id="fArea" class="input" type="text" required maxlength="200" placeholder="Informe o batalhão de área ou CPA" />
                 </div>
                 <div id="osNumberWrap" class="field-group hidden">
                   <label class="field-label" for="fOsNumber">Número da Ordem de Serviço <span class="req-star">*</span></label>
-                  <input id="fOsNumber" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="680/03/26" aria-describedby="osFormat osOriginal" />
-                  <small id="osFormat">Digite 7 algarismos. Por exemplo, 6800326 vira 680/03/26. Use Observações para a descrição.</small>
+                  <input id="fOsNumber" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="XXX/XX/XX" aria-describedby="osFormat osOriginal" />
+                  <small id="osFormat">Digite 7 algarismos. As barras são inseridas automaticamente. Use Observações para a descrição.</small>
                   <small id="osOriginal"></small>
                 </div>
               </div>
@@ -981,7 +981,7 @@
             <label class="field-label">Data inicial<input class="input" id="osStart" type="date" required></label>
             <label class="field-label">Data final<input class="input" id="osEnd" type="date" required></label>
             <label class="field-label">Companhia<select class="input" id="osCompany"></select></label>
-            <label class="field-label">Número da OS<input class="input" type="search" id="osSearch" placeholder="Ex.: 615/03/26"></label>
+            <label class="field-label">Número da OS<input class="input" type="search" id="osSearch" placeholder="XXX/XX/XX"></label>
             <button id="osClear" class="link-action" type="button">Limpar filtros</button>
           </div>
           <section class="card">
@@ -1158,11 +1158,11 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=d1-12"></script>
+  <script src="config.js?v=d1-13"></script>
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=2"></script>
-  <script src="app.js?v=d1-26"></script>
-  <script src="publico.js?v=d1-14"></script>
+  <script src="app.js?v=d1-27"></script>
+  <script src="publico.js?v=d1-15"></script>
 <script src="visual.js?v=2"></script>
 </body>
 </html>

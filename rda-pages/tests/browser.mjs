@@ -41,6 +41,7 @@ try {
       await page.locator('#pubRe').fill('900991-0');
       await page.locator('#pubEscala').fill('TESTE-'+randomBytes(4).toString('hex'));
       await page.locator('#pubShift').selectOption('Matutino');
+      await page.locator('#pubArea').fill('Área fictícia');
       await page.locator('#pubLocation').fill('LOCAL FICTÍCIO');
       await page.locator('#pubStart').fill('08:00');
       await page.locator('#pubEnd').fill('12:00');
@@ -105,7 +106,7 @@ try {
         const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
         const saved = await page.request.post(origin+'/api',{headers:{Origin:origin},data:{
           action:'submitLaunch',requestKey:randomUUID(),
-          registro:{company:'EM',date,operation:'RDA',team:'ADM',shift:'Matutino',values:{r51:1}}
+          registro:{company:'EM',date,operation:'RDA',area:'Área fictícia',team:'ADM',shift:'Matutino',values:{r51:1}}
         }});
         assert.equal(saved.status(),200);
         const {launch} = await saved.json();
@@ -163,7 +164,9 @@ try {
           assert.equal(await company.inputValue(),'2ª Cia');
           assert.equal(await firstLogin.locator('#fTeam').inputValue(),'');
           await company.selectOption('4ª Cia');
-          assert.equal(await firstLogin.locator('#fArea').inputValue(),'1º BPTran / 4ª Cia');
+          assert.equal(await firstLogin.locator('#fArea').inputValue(),'');
+          assert.equal(await firstLogin.locator('#fArea').evaluate(el=>el.validity.valueMissing),true);
+          await firstLogin.locator('#fArea').fill('Área fictícia');
           await firstLogin.locator('#fTeam').selectOption('ADM');
           await firstLogin.locator('#fShift').selectOption('Matutino');
           const submitted = firstLogin.waitForResponse(res => res.request().postData()?.includes('"submitLaunch"') && res.ok());
