@@ -128,6 +128,17 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await b('forceSave',assignment,409);
   await b('forceSave',{...assignment,day:'2026-01-22',teams:[{...team,from:'06:30',to:'10:00'}]},400);
   const map=await b('forceDay',force);
+  await a('forceDay',force,403);
+  await db.prepare('UPDATE officers SET is_owner=1 WHERE id=?').bind(admin.id).run();
+  const observed=await a('forceDay',force);
+  assert.equal(observed.data.brief,assignment.brief);
+  assert.equal(observed.roster,undefined);
+  assert.equal((await a('forceHistory',force)).days.length,1);
+  assert.equal((await a('forceDay',other)).data.teams.length,0);
+  await a('forceSave',{...assignment,version:1},403);
+  await db.prepare("UPDATE officers SET rank='Cap PM' WHERE id=?").bind(admin.id).run();
+  await a('forceSave',{...assignment,version:1},403);
+  await db.prepare("UPDATE officers SET is_owner=0,rank='' WHERE id=?").bind(admin.id).run();
   assert.equal(map.data.teams[0].address,'Via fictícia');
   assert.equal(map.data.teams[0].role,'Guincho');
   assert.equal((await b('forceDay',{...force,stamp:map.stamp})).same,true);

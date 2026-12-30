@@ -1,7 +1,7 @@
 window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
 
   const officer=u=>SCHEMA.POSTOS_PM.slice(0,6).includes(u?.rank);
-  const allowed=u=>officer(u)||SCHEMA.POSTOS_PM.slice(7,10).includes(u?.rank);
+  const allowed=u=>u?.isOwner||officer(u)||SCHEMA.POSTOS_PM.slice(7,10).includes(u?.rank);
   let active;
   const clear=()=>{active?.stop();active=null};
   const open=(view,user)=>{
@@ -22,7 +22,8 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
     const clock=x=>x.from.replace(':','h')+' às '+x.to.replace(':','h');
     const who=m=>[m.rank,m.re,m.warName||m.name].filter(Boolean).join(' ').toUpperCase();
     const button=(id,label,css='')=>`<button type="button" class="${css}" id="${id}">${label}</button>`;
-    const restricted=admin?!user.isOwner:!officer(user);
+    const readOnly=!admin&&user.isOwner;
+    const restricted=!user.isOwner&&(admin||!officer(user));
     let company=user.companhia||SCHEMA.COMPANHIAS[0],day=todayIso(),tab=0,version=0,stamp='';
     let postponed=false;
     let catalog,teams=[],brief='',roster=[],sent=[],sequence=0,dead=false,busy=false,loading=false,timer,historySeq=0;
@@ -97,7 +98,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
       }finally{if(id===sequence){loading=false;schedule()}}
     }
     async function save(data){
-      if(busy||dead)return;
+      if(readOnly||busy||dead)return;
       busy=true;sequence++;loading=false;
       const controls=[...dlg.querySelectorAll('button,input,select,textarea')].filter(b=>!b.disabled);
       controls.forEach(b=>b.disabled=true);
@@ -197,15 +198,22 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
     }
     function renderMap(){
       const list=selected(),cars=list.filter(t=>t.v),missing=cars.filter(pending);
+      if(readOnly){
+        $('tools').innerHTML='<span class="tag">Somente consulta</span>'+button('briefBtn','Ver preleção')+button('review','Ver resenha','dark');
+        $('briefBtn').onclick=()=>modal('Preleção · '+dateBR(day),'<p class="entry hint">'+esc(brief||'Preleção ainda não registrada.')+'</p>');
+        $('review').disabled=!brief||!list.length;
+        $('review').onclick=review;
+      }else{
       $('tools').innerHTML=button('briefBtn',brief?'Preleção ✓':'Preleção *',brief?'':'yellow')+button('review','Resenha para WhatsApp','dark')+button('add','＋ Viatura','yellow');
       $('briefBtn').onclick=prelection;$('add').onclick=()=>brief?edit():prelection();
       $('review').onclick=()=>brief?review():prelection();
-      $('body').innerHTML=(!brief?'<div class="notice">Registre a preleção do dia para liberar a escala e a resenha.</div>':'')+
+      }
+      $('body').innerHTML=(!brief&&readOnly?'<div class="notice">Ainda não há preleção registrada para esta companhia nesta data.</div>':!brief?'<div class="notice">Registre a preleção do dia para liberar a escala e a resenha.</div>':'')+
         '<div class="stats">'+['Viaturas','Policiais','RDA enviados','Pendentes'].map((label,i)=>`<div class="stat">${label}<strong>${[cars.length,new Set(list.flatMap(t=>t.members.map(m=>m.id))).size,cars.length-missing.length,missing.length][i]}</strong></div>`).join('')+'</div>'+
         tabs(['Escala do dia','Pendentes ('+missing.length+')','Histórico'])+'<div id="list"></div>';
       bindTabs(3);
       if(tab===2)return historyList();
-      $('list').innerHTML=(tab?`<div class="card"><label>Pesquisar por RE ou nome<input type="search" id="search"></label><p class="hint muted">Um RDA por viatura. O envio por qualquer integrante conta. Em caso de mais de uma escala, confira o horário e a equipe.</p></div>`:'')+'<div id="cars"></div>'+(tab?'':button('service','＋ Serviço de dia','hint'));
+      $('list').innerHTML=(tab?`<div class="card"><label>Pesquisar por RE ou nome<input type="search" id="search"></label><p class="hint muted">Um RDA por viatura. O envio por qualquer integrante conta. Em caso de mais de uma escala, confira o horário e a equipe.</p></div>`:'')+'<div id="cars"></div>'+(tab||readOnly?'':button('service','＋ Serviço de dia','hint'));
       function draw(){
         const q=tab?norm($('search').value):'';
         $('cars').innerHTML=groups((tab?missing:list).filter(t=>t.members.some(m=>norm(who(m)+m.name).includes(q)))).map(group=>`
@@ -217,7 +225,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
             <div class="crew">${t.members.map((m,j)=>esc(who(m))+(!j&&t.v?' <span class="tag">Responsável RDA</span>':'')).join('<br>')}
             ${t.cpp?`<div class="route">${esc(t.cpp+' · '+t.address)}</div>`:''}${t.os?`<div class="route">O.S. ${esc(t.os)}</div>`:''}</div>
             <div class="status">${!t.v?'<span class="tag">Sem RDA de viatura</span>':pending(t)?'<span class="pill pending">Pendente</span>':'<span class="pill">✓ RDA enviado</span>'}
-            ${tab?button('contact'+i,contactPhone(t)?'WhatsApp':'Sem telefone',contactPhone(t)?'mini green':'mini'):button('edit'+i,'Editar','mini')}</div></div>`
+            ${readOnly?'':tab?button('contact'+i,contactPhone(t)?'WhatsApp':'Sem telefone',contactPhone(t)?'mini green':'mini'):button('edit'+i,'Editar','mini')}</div></div>`
           }).join('')}</section>`).join('')||'<p class="notice">'+(tab?'Nenhuma pendência nesta seleção.':'Nenhuma equipe nesta seleção.')+'</p>';
         teams.forEach((t,i)=>{
           if($('edit'+i))$('edit'+i).onclick=()=>edit(t);
@@ -225,7 +233,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
         });
       }
       if(tab)$('search').oninput=draw;
-      else $('service').onclick=()=>brief?edit(null,true):prelection();
+      else if(!readOnly)$('service').onclick=()=>brief?edit(null,true):prelection();
       draw();
     }
     async function historyList(){
@@ -246,6 +254,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
       }catch(e){if(!dead&&id===historySeq)$('hist').textContent=e.message}
     }
     function message(title,text,phone){
+      if(readOnly)return modal(title,'<div class="msg" id="msg">'+esc(text)+'</div>');
       modal(title,`<div class="msg" id="msg">${esc(text)}</div><div class="actions">${button('copy','Copiar para WhatsApp','green')}
         ${phone?`<a class="mini green" href="https://wa.me/${phone}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>`:''}</div>`);
       $('copy').onclick=async()=>{

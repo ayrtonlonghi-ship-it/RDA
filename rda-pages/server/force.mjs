@@ -112,11 +112,12 @@ async function forceAction(db,p,user){
   const officer=schema.POSTOS_PM.slice(0,6).includes(user.rank);
   const sergeant=schema.POSTOS_PM.slice(7,10).includes(user.rank);
   if(!companies.includes(company)||(admin?user.role!==ADMIN||(!user.isOwner&&company!==user.companhia):
-    !officer&&!(sergeant&&company===user.companhia)))throw new ApiFault('Sem acesso a esta companhia ou função.',403);
+    !user.isOwner&&!officer&&!(sergeant&&company===user.companhia)))throw new ApiFault('Sem acesso a esta companhia ou função.',403);
   if(admin){
     if(p.save)return forceWrite(db,user,company,forceCatalogKey,cleanCatalog(p.save),p.version);
     return ok(await forceRead(db,company,forceCatalogKey));
   }
+  if(user.isOwner && p.action==='forceSave')throw new ApiFault('Proprietários têm acesso somente para consulta ao Mapa Força.',403);
   if(!validDate(day))throw new ApiFault('Data de serviço inválida.');
   if(p.action==='forceHistory'){
     const mo=day.slice(0,7);
@@ -130,6 +131,10 @@ async function forceAction(db,p,user){
     .bind(company,day,day,company,forceCatalogKey).first();
   const stamp=[rev.v,rev.r,rev.c].join('.');
   if(p.action==='forceDay'&&stamp===p.stamp)return ok({same:true});
+  if(user.isOwner){
+    const current=await forceRead(db,company,day);
+    return ok({...current,stamp,sent:await forceStatus(db,company,day,current.data.teams)});
+  }
   const [current,catalog,roster]=await Promise.all([forceRead(db,company,day),forceRead(db,company,forceCatalogKey),forceRoster(db,company)]);
   if(p.action==='forceSave'){
     const data=cleanForceDay(p,roster,catalog.data,current.data);
