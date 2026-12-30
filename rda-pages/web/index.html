@@ -402,6 +402,8 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
             Planilhas
           </button>
+          <button id="forceNav" class="nav-item hidden" data-view="mapa" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l2-5h14l2 5v8h-3v-2H6v2H3zM3 11h18M6 14h3m6 0h3M10 6V3h4v3"/></svg> Mapa Força</button>
+          <button class="nav-item admin-only hidden" data-view="frota" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l2-5h14l2 5v8h-3v-2H6v2H3zM3 11h18M6 14h3m6 0h3M10 6V3h4v3"/></svg> Viaturas e CPPs</button>
           <button id="ordersNav" class="nav-item hidden" data-view="ordens" type="button">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="18" rx="2"/><rect x="9" y="2" width="6" height="4"/><path d="M8 11h8M8 16h8"/></svg>
             Ordens de serviço
@@ -1011,6 +1013,8 @@
           </div>
         </section>
 
+        <section id="view-mapa" class="view-panel hidden"></section>
+        <section id="view-frota" class="view-panel hidden"></section>
         <section id="view-ordens" class="view-panel hidden">
           <div class="page-header">
             <div><h2 class="page-title">Ordens de serviço</h2>
@@ -1202,7 +1206,8 @@
   <script src="config.js?v=d1-13"></script>
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=2"></script>
-  <script src="app.js?v=d1-28"></script>
+  <script src="force.js?v=1"></script>
+  <script src="app.js?v=d1-29"></script>
   <script src="publico.js?v=d1-16"></script>
 <script src="visual.js?v=2"></script>
 </body>

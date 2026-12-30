@@ -243,10 +243,11 @@ async function officerAction(db,p,auth,headers) {
     return ok();
   }
   if (action === 'saveProfile') {
-    const person = validOfficer(p,{self:true,previousRank:row.rank});
+    if (p.rank !== undefined && p.rank !== row.rank) throw new ApiFault('Somente a administração pode alterar o posto ou graduação.',403);
+    const person = validOfficer({...p,rank:row.rank},{self:true,previousRank:row.rank});
     await db.batch([
-      db.prepare('UPDATE officers SET name=?,war_name=?,rank=?,email=?,phone=coalesce(?,phone),updated_at=? WHERE id=?')
-        .bind(person.name,person.warName,person.rank,person.email,person.phone,now,user.id),
+      db.prepare('UPDATE officers SET name=?,war_name=?,email=?,phone=coalesce(?,phone),updated_at=? WHERE id=?')
+        .bind(person.name,person.warName,person.email,person.phone,now,user.id),
       audit(db,user.id,'officer.profile',user.id)
     ]);
     return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});

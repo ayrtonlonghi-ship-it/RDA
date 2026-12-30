@@ -203,6 +203,7 @@
 
   // ===== SESSÃO E AUTENTICAÇÃO =====
   function clearSession() {
+    force?.clear();
     orders.clear();
     state.user = null;
     editingOrder = false;
@@ -270,7 +271,7 @@
     if (message) showAuthAlert(message, type);
   }
 
-  const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas"]);
+  const ADMIN_VIEWS = new Set(["resumo-mensal", "resumo-geral", "policiais", "planilhas", "frota"]);
 
   async function enterApp() {
     $("authScreen").classList.add("hidden");
@@ -305,7 +306,9 @@
     $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team || "Equipe a definir"}`;
   }
 
+  let force;
   function applyRoleVisibility() {
+    $("forceNav").classList.toggle("hidden",!force.allowed(state.user));
     const admin = isAdmin();
     $("ordersNav").classList.toggle("hidden",!state.user?.isOwner);
     if (!state.user?.isOwner) orders.clear();
@@ -337,6 +340,10 @@
     const current = () => seq === viewSeq;
     if (!state.user || state.user.mustChangePassword) return;
     try {
+      if (view === "mapa" || view === "frota") {
+        await force.open(view,state.user);
+        return;
+      }
       if (view === "resumo-mensal" || view === "resumo-geral") {
         const general = view === "resumo-geral";
         const {groups, recent} = await apiCall("getLaunchSummary", {
@@ -402,6 +409,8 @@
       toast("Acesso restrito ao Administrador.");
       return;
     }
+    if (viewName === "mapa" && !force.allowed(state.user)) return;
+    if (viewName !== state.view) force.clear();
     state.view = viewName;
     if (viewName === "novo-lancamento") currentStep = "service";
     // 1) troca a tela PRIMEIRO — o clique nunca "morre" por erro de renderização
@@ -1665,6 +1674,7 @@
     if (officer?.rank && !ranks.includes(officer.rank)) ranks.push(officer.rank);
     $("ofRank").replaceChildren(...ranks.map(rank => new Option(rank || "Selecione",rank)));
     $("ofRank").value = officer?.rank || "";
+    $("ofRank").disabled = !isAdmin() || (officer?.id === state.user.id && !state.user.isOwner);
     $("ofPhone").value = officer?.phone || "";
     $("ofCompany").disabled = $("ofTeam").disabled = !isAdmin();
     $("ofRe").disabled = !isAdmin() || Boolean(officer?.isOwner);
@@ -2610,7 +2620,7 @@
       };
       try {
         const changedPermissions = isAdmin() && (payload.isOwner !== state.user.isOwner ||
-          ["re","company","role","team"].some(field =>
+          ["re","company","role","team","rank"].some(field =>
             payload[field] !== (field === "company" ? state.user.companhia : state.user[field])));
         if (id === state.user.id && !changedPermissions) {
           const res = await apiCall("saveProfile", payload);
@@ -2713,6 +2723,7 @@
 
   // ===== INICIALIZAÇÃO =====
   window.addEventListener("DOMContentLoaded", async () => {
+    force = window.createForceView({apiCall,esc,toast,todayIso,SCHEMA});
     orders = window.createOrdersView({$,esc,num,formatDateBr,formatInt,whatsappContact,collectPages,
       downloadWorkbook,toast,editLaunch:startEditLaunch,refresh:refreshAllData,canRead:() => Boolean(state.user?.isOwner && state.view === "ordens")});
     bindEvents();

@@ -47,6 +47,7 @@ async function api(p, db, request, env, headers, ctx) {
   if ((user.mustChangePassword || user.firstAccessPending) && !['logout','changePassword'].includes(action)) {
     throw new ApiFault('Altere sua senha temporária para acessar o sistema.',403,'password_change_required');
   }
+  if (['forceDay','forceSave','forceCatalog','forceHistory'].includes(action)) return forceAction(db,p,user);
   if (adminOnly.has(action) && user.role !== ADMIN) throw new ApiFault('Acesso restrito à administração.',403,'forbidden');
   if (staffActions.has(action)) return officerAction(db,p,auth,headers);
   if (downloads.has(action)) {
