@@ -280,10 +280,10 @@
     }
     showPending(0);
     if (isAdmin()) {
-      $("pendingOnly").checked=false;
+      $("pendingOnly").value="";
       const user=state.user;
       apiCall("listOfficers",{countOnly:true}).then(r=>{
-        if(state.user===user && state.view!=="policiais")showPending(r.pendingCount);
+        if(state.user===user && state.view!=="policiais")showPending(r.pendingCount,r.neverCount);
       }).catch(()=>{});
       setView("resumo-mensal");
     } else {
@@ -372,11 +372,11 @@
         state.launchCursors[state.launchPage + 1] = page.next;
         renderLancamentos();
       } else if (view === "policiais") {
-        const {officers,pendingCount} = await apiCall("listOfficers", {
+        const {officers,pendingCount,neverCount} = await apiCall("listOfficers", {
           company:$("officerCompany").value, search:$("officerSearch").value
         });
         if (current()) {
-          showPending(pendingCount);
+          showPending(pendingCount,neverCount);
           state.officers = officers;
           renderOfficers();
         }
@@ -1724,17 +1724,27 @@
   }
 
   // ===== VIEW 5: POLICIAIS (ADMIN) =====
-  function showPending(n){
+  function showPending(approval,never=0){
+    const n=approval+never;
     $("pendingBadge").hidden=$("pendingDot").hidden=!n;
     $("mobileMenuBtn").setAttribute("aria-label",n?"Abrir menu, há cadastros pendentes":"Abrir menu");
-    $("pendingTotal").textContent=n?"("+n+")":"";
+    $("pendingBadge").title=approval+" aguardando aprovação · "+never+" sem primeiro acesso";
     $("pendingBadge").textContent=n ? n+" pendente"+(n===1?"":"s") : "";
   }
 
   function renderOfficers() {
-    const filtered = state.officers.filter(o=>!$("pendingOnly").checked || (o.pendingRegistration && !o.active));
-    filtered.sort((a,b)=>Number(b.pendingRegistration&&!b.active)-Number(a.pendingRegistration&&!a.active));
-    $("officerCountLabel").textContent = `${filtered.length} policial(is)`;
+    const status=o=>o.active ? (o.lastAccess?"":"never") : o.pendingRegistration?"approval":"";
+    const filter=$("pendingOnly").value;
+    const rows=state.officers;
+    const approval=rows.filter(o=>status(o)==="approval").length;
+    const never=rows.filter(o=>status(o)==="never").length;
+    const labels=["Todos os cadastros","Todas as pendências","Aguardando aprovação","Ativos que nunca acessaram"];
+    const counts=[rows.length,approval+never,approval,never];
+    Array.from($("pendingOnly").options).forEach((el,i)=>el.textContent=labels[i]+" ("+counts[i]+")");
+    const filtered=rows.filter(o=>!filter||(filter==="both"?!!status(o):status(o)===filter));
+    const priority={approval:0,never:1,"":2};
+    filtered.sort((a,b)=>priority[status(a)]-priority[status(b)]);
+    $("officerCountLabel").textContent=filtered.length+" exibido(s) · "+approval+" aguardando aprovação · "+never+" sem primeiro acesso";
 
     if (!filtered.length) {
       $("officersBody").innerHTML = `<tr><td colspan="6"><div class="empty-state">Nenhum policial encontrado.</div></td></tr>`;
@@ -1757,7 +1767,8 @@
           ${o.recoveryEmailConfirmed ? '<div class="cell-sub">Confirmado para recuperação</div>' : ''}
         </td>
         <td>
-          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Pendente" : "Inativo"}</span>
+          <span class="pill-badge ${o.active ? "green" : "red"}">${o.active ? "Ativo" : o.pendingRegistration ? "Aguardando aprovação" : "Inativo"}</span>
+          ${status(o)==="never"?'<div class="cell-sub" style="color:#935200;font-weight:700">Nunca acessou</div>':""}
         </td>
         <td>
           ${o.role !== "Administrador" || (state.user.isOwner && (!o.isOwner || o.id === state.user.id || state.user.isPrimaryOwner)) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -1765,7 +1776,7 @@
             ${!o.isOwner || o.id === state.user.id ? `<button class="link-action" type="button" data-reset-officer="${esc(o.id)}">Redefinir senha</button>` : ""}
             ${(!o.isOwner || o.id === state.user.id) && o.active && !o.recoveryEmailConfirmed && o.email ? `<button class="link-action" type="button" data-recovery-email="${esc(o.id)}">Confirmar e-mail</button>` : ''}
             ${!o.isOwner ? `<button class="link-action ${o.active ? "danger" : ""}" type="button" data-toggle-officer="${esc(o.id)}">
-              ${o.active ? "Desativar" : o.pendingRegistration ? "Aprovar" : "Reativar"}
+              ${o.active ? "Desativar" : o.pendingRegistration ? (state.user.isPrimaryOwner?"Aprovar sem código":"Aprovar") : "Reativar"}
             </button>` : ""}
             ${!o.isOwner && o.id !== state.user.id ? `<button class="link-action danger" type="button" data-delete-officer="${esc(o.id)}">Excluir cadastro</button>` : ""}
           </div>` : ""}
@@ -2679,14 +2690,20 @@
         const off = state.officers.find(o => o.id === toggleId);
         if (!off) return;
         const actionTxt = off.active ? "desativar" : "reativar";
-        let registrationCode;
+        let registrationCode,approveWithoutCode=false;
         if (!off.active && off.pendingRegistration) {
           if (!off.companhia) return toast("Defina a companhia em Editar cadastro.");
-          registrationCode = prompt(`Confirme a identidade de ${off.name} por um canal institucional já conhecido. Digite o código que o policial recebeu no cadastro.`)?.trim();
-          if (!registrationCode) return;
+          if(state.user.isPrimaryOwner){
+            const identity=[off.name,off.re,off.companhia,off.email].join("\n");
+            if(!confirm("Aprovar sem o código de cadastro?\n\n"+identity+"\n\nConfirme somente se já verificou a identidade do policial por um canal institucional."))return;
+            approveWithoutCode=true;
+          }else{
+            registrationCode = prompt(`Confirme a identidade de ${off.name} por um canal institucional já conhecido. Digite o código que o policial recebeu no cadastro.`)?.trim();
+            if (!registrationCode) return;
+          }
         } else if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
         try {
-          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active, registrationCode });
+          await apiCall("toggleOfficerActive", { id: off.id, active: !off.active, registrationCode, approveWithoutCode, expectedUpdatedAt:off.updatedAt });
           toast(`Acesso ${off.active ? "desativado" : "ativado"}.`);
           await refreshAllData();
         } catch (err) { toast(err.message); }

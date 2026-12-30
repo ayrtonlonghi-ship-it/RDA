@@ -89,7 +89,9 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('toggleOfficerActive',{id:pending.id,active:true,registrationCode:'X'.repeat(12)},409);
   await a('toggleOfficerActive',{id:pending.id,active:true,registrationCode});
   assert.equal((await a('listOfficers',{countOnly:true})).pendingCount,0);
+  const beforeLogin=(await a('listOfficers',{countOnly:true})).neverCount;
   const registered = await client()('login',applicant);
+  assert.equal((await a('listOfficers',{countOnly:true})).neverCount,beforeLogin-1);
   assert.equal(registered.user.mustChangePassword,false);
   assert.equal(registered.user.companhia,'4ª Cia');
   const details = {re:volunteer.re,password:volunteer.password,name:'POLICIAL FICTÍCIO',company:'2ª Cia',team:'ADM',
@@ -467,7 +469,20 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal((await a('listServiceOrders',nextOrders)).items.length,5);
   await db.prepare("UPDATE launches SET deleted=1 WHERE id='os-1'").run();
   await a('listServiceOrders',nextOrders,409);
+  const newcomer={...applicant,re:'993201-0',email:'novo@policiamilitar.sp.gov.br'};
+  await unauth('register',newcomer);
+  const candidate=(await a('listOfficers',{search:newcomer.re})).officers[0];
+  await a('saveOfficer',{...newcomer,id:candidate.id,company:'1ª Cia',role:'Policial'});
+  const fresh=(await a('listOfficers',{search:newcomer.re})).officers[0];
+  const approval={id:fresh.id,active:true,approveWithoutCode:true,expectedUpdatedAt:fresh.updatedAt};
+  await a('toggleOfficerActive',approval,403);
   await db.prepare("UPDATE officers SET is_primary_owner=1,rank='Sd PM' WHERE id=?").bind(admin.id).run();
+  await a('toggleOfficerActive',{...approval,expectedUpdatedAt:'old'},409);
+  await a('toggleOfficerActive',approval);
+  const approved=(await a('listOfficers',{search:newcomer.re})).officers[0];
+  assert.ok(approved.active&&!approved.pendingRegistration&&!approved.lastAccess&&!approved.recoveryEmailConfirmed);
+  assert.ok(await db.prepare("SELECT 1 FROM audit_logs WHERE actor_id=? AND subject_id=? AND action='officer.approve_without_code'").bind(admin.id,fresh.id).first());
+  await a('toggleOfficerActive',approval,409);
   const motorDay={...other,day:'2026-01-19'};
   const fleet=['Moto','Moto','Base móvel'].map((info,i)=>({info,code:'F-'+i,active:true}));
   await a('forceCatalog',{...motorDay,save:{fleet,points:[]},version:0});

@@ -253,13 +253,16 @@ async function officerAction(db,p,auth,headers) {
     return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});
   }
   if (action === 'listOfficers') {
-    const {pendingCount}=await db.prepare('SELECT count(*) AS pendingCount FROM officers WHERE deleted_at IS NULL AND active=0 AND registration_hash IS NOT NULL').first();
-    if(p.countOnly)return ok({pendingCount});
+    const counts=await db.prepare(`SELECT
+      count(CASE WHEN active=0 AND registration_hash IS NOT NULL THEN 1 END) AS pendingCount,
+      count(CASE WHEN active=1 AND coalesce(last_access,'')='' THEN 1 END) AS neverCount
+      FROM officers WHERE deleted_at IS NULL`).first();
+    if(p.countOnly)return ok(counts);
     const company = p.company === 'ALL' ? '' : trim(p.company);
     const team = trim(p.team), query = searchable(trim(p.search,160));
     const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE deleted_at IS NULL AND (?='' OR company=?) AND (?='' OR team=?)
       ORDER BY name,re`).bind(company,company,team,team).all();
-    return ok({pendingCount,officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
+    return ok({...counts,officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
   }
   if (action === 'importOfficers') return importOfficers(db,p,user.id);
   if (action === 'saveOfficer') {
@@ -344,12 +347,19 @@ async function officerAction(db,p,auth,headers) {
   }
   if (action === 'toggleOfficerActive') {
     if (typeof p.active !== 'boolean') throw new ApiFault('Informe se o acesso deve ficar ativo.');
+    const direct = p.approveWithoutCode === true;
+    if(direct){
+      if(!user.isPrimaryOwner || !user.isOwner || user.role!==ADMIN)
+        throw new ApiFault('A aprovação sem código é exclusiva do proprietário principal.',403);
+      if(!p.active || target.active || !target.pending_registration || p.expectedUpdatedAt!==target.updated_at)
+        throw new ApiFault('Cadastro alterado. Atualize a lista e confira os dados novamente.',409);
+    }
     let registrationProof = '';
     if (p.active) {
       if (!companies.includes(target.company)) {
         throw new ApiFault('Defina a companhia no cadastro antes de ativar.');
       }
-      if (target.pending_registration) {
+      if (target.pending_registration && !direct) {
         if (!/^[\w-]{12}$/.test(p.registrationCode ?? '')) {
           throw new ApiFault('Informe o código de cadastro recebido pelo policial.');
         }
@@ -358,14 +368,14 @@ async function officerAction(db,p,auth,headers) {
     }
     const [change] = await db.batch([
       db.prepare(`UPDATE officers SET active=?,updated_at=?,registration_hash=CASE WHEN ?=1 THEN NULL ELSE registration_hash END
-        WHERE id=? AND updated_at=? AND active<>? AND (?=0 OR registration_hash IS NULL OR registration_hash=?)`)
-        .bind(Number(p.active),now,Number(p.active),id,target.updated_at,Number(p.active),Number(p.active),registrationProof),
+        WHERE id=? AND updated_at=? AND active<>? AND (?=0 OR registration_hash IS NULL OR registration_hash=? OR ?=1)`)
+        .bind(Number(p.active),now,Number(p.active),id,target.updated_at,Number(p.active),Number(p.active),registrationProof,Number(direct)),
       db.prepare(`UPDATE sessions SET revoked_at=? WHERE officer_id=? AND revoked_at IS NULL
         AND EXISTS(SELECT 1 FROM officers WHERE id=? AND updated_at=? AND active=?)`)
         .bind(Date.now(),id,id,now,Number(p.active)),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
         SELECT ?,?,id FROM officers WHERE id=? AND updated_at=? AND active=?`)
-        .bind(user.id,p.active ? 'officer.activate' : 'officer.deactivate',id,now,Number(p.active))
+        .bind(user.id,direct ? 'officer.approve_without_code' : p.active ? 'officer.activate' : 'officer.deactivate',id,now,Number(p.active))
     ]);
     if (!change.meta.changes) throw new ApiFault('Código inválido ou cadastro alterado. Confira e tente novamente.',409);
     return ok();

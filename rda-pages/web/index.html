@@ -934,7 +934,14 @@
 
             <div class="form-grid-2">
               <div><label class="field-label" for="officerCompany">Companhia</label><select id="officerCompany" class="select"></select></div>
-              <label style="align-self:center;padding:12px"><input type="checkbox" id="pendingOnly"> Somente cadastros pendentes <strong id="pendingTotal"></strong></label>
+              <div><label class="field-label" for="pendingOnly">Situação do cadastro</label>
+                <select id="pendingOnly" class="select">
+                  <option value="">Todos os cadastros</option>
+                  <option value="both">Todas as pendências</option>
+                  <option value="approval">Aguardando aprovação</option>
+                  <option value="never">Ativos que nunca acessaram</option>
+                </select>
+              </div>
             </div>
             <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
 
@@ -1208,7 +1215,7 @@
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=3"></script>
   <script src="force.js?v=4"></script>
-  <script src="app.js?v=d1-32"></script>
+  <script src="app.js?v=d1-33"></script>
   <script src="publico.js?v=d1-17"></script>
 <script src="visual.js?v=2"></script>
 </body>
