@@ -150,7 +150,20 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await b('submitLaunch',{registro:{...base,vehicle:'T-99999',date:force.day},requestKey:randomUUID()},409);
   await b('submitLaunch',{registro:{...base,vehicle:'',date:force.day},requestKey:randomUUID()},409);
   await b('submitLaunch',{registro:{...base,date:force.day,assignmentId:randomUUID()},requestKey:randomUUID()},409);
-  await b('submitLaunch',{registro:{...base,date:force.day,company:other.company},requestKey:randomUUID()},409);
+  const unscheduled={...base,team:'',date:force.day,company:other.company};
+  await b('submitLaunch',{registro:{...unscheduled,vehicle:''},requestKey:randomUUID()},400);
+  const manual=(await b('submitLaunch',{registro:{...unscheduled,vehicle:'gh99'},requestKey:randomUUID()})).launch;
+  assert.equal(manual.manualVehicle,true);
+  const later={...map.data.teams[0],v:'T-12345',vehicles:[{code:'T-12345',info:'Viatura'}]};
+  await db.prepare('INSERT INTO force_maps VALUES(?,?,1,?,?,?)').bind(other.company,force.day,JSON.stringify({teams:[later]}),admin.id,'now').run();
+  assert.deepEqual((await a('myAssignments',other)).choices.map(c=>c.vehicle),['T-12345']);
+  await db.prepare('UPDATE officers SET is_owner=1 WHERE id=?').bind(admin.id).run();
+  assert.deepEqual((await a('forceDay',other)).sent,[]);
+  await db.prepare('UPDATE force_maps SET data=? WHERE company=? AND day=?').bind(JSON.stringify(map.data),other.company,force.day).run();
+  assert.deepEqual((await a('forceDay',other)).sent,[map.data.teams[0].id]);
+  await db.prepare('UPDATE officers SET is_owner=0 WHERE id=?').bind(admin.id).run();
+  await db.prepare('DELETE FROM force_maps WHERE company=? AND day=?').bind(other.company,force.day).run();
+  await db.prepare('DELETE FROM launches WHERE id=?').bind(manual.id).run();
   for(const operation of ['DEJEM','DELEGADA','MECS']){
     const vehicle=operation==='MECS'?'GH-99':'T-12345';
     const registro={...base,team:'',date:force.day,vehicle,operation,location:'Teste',startTime:'01:00',endTime:'02:00'};

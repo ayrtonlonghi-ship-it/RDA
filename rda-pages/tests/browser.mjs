@@ -172,7 +172,7 @@ try {
           await firstLogin.locator('#activities input[value=RDA]').check();
           await firstLogin.locator('#stepNext').click();
           await firstLogin.getByText(/Escala não localizada/).waitFor();
-          assert.equal(await firstLogin.locator('#fVehicle').isEditable(),false);
+          assert.equal(await firstLogin.locator('#fVehicle').isEditable(),true);
           await firstLogin.route('**/api',route=>route.request().postDataJSON()?.action==='myAssignments'
             ? route.fulfill({json:{ok:true,choices:[{id:randomUUID(),vehicle:'T-01234',from:'06:00',to:'18:00'}]}}) : route.continue());
           const company = firstLogin.locator('#fCompany');

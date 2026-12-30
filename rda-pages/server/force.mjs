@@ -140,9 +140,14 @@ async function validateAssignment(db,id,launch,raw,previous){
     if(!launch.vehicle)throw new ApiFault('Informe a viatura do serviço.');
     return;
   }
-  if(previous&&!previous.assignmentId&&previous.company===launch.company&&previous.date===launch.date&&
+  if(previous&&!previous.manualVehicle&&!previous.assignmentId&&previous.company===launch.company&&previous.date===launch.date&&
       previous.vehicle===launch.vehicle&&previous.operation===launch.operation)return;
   const choices=await myAssignments(db,id,launch.company,launch.date);
+  if(!choices.length&&!raw.assignmentId){
+    if(!launch.vehicle)throw new ApiFault('Informe a viatura ou o POP do serviço.');
+    launch.manualVehicle=true;
+    return;
+  }
   const matches=choices.filter(c=>c.vehicle===launch.vehicle&&(!raw.assignmentId||c.id===raw.assignmentId));
   if(matches.length!==1)throw new ApiFault('Escala ou viatura divergente. Volte a Serviço e atualize o Mapa Força.',409);
   const team=matches[0];

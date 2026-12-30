@@ -1254,7 +1254,7 @@
   }
 
   // A etapa de OS pertence apenas ao RDA novo. Na edição, cada OS já é um registro próprio.
-  let picked="", mapSeq=0, assigned=null, choices=[], mapKey="";
+  let picked="", mapSeq=0, assigned=null, choices=[], mapKey="", noAssignment=false;
   function drawActivities(){
     const titles={"Event. Esportivos-Futebol, etc":"Eventos esportivos e futebol","OS - Ordens de Serviço":"OS · Ordens de Serviço","PP - PRODUTOS PERIGOSOS":"PP · Produtos perigosos"};
     const priority=["DEJEM","DELEGADA","OS - Ordens de Serviço"];
@@ -1273,7 +1273,7 @@
     $("fVehicle").value=c?.vehicle||"";
     if(!c){
       $("fShift").value="";
-      mapMessage(choices.length?"Escolha a escala correspondente ao serviço.":"Escala não localizada. Confira a data e a companhia ou procure o sargento antes de continuar.","wait");
+      mapMessage("Escolha a escala correspondente ao serviço.","wait");
       return;
     }
     const h=Number(c.from.slice(0,2));
@@ -1286,9 +1286,18 @@
     renderLaunchWarnings();
   }
   async function refreshAssignment(){
-    const seq=++mapSeq, key=mapKey=assignmentKey();
+    const key=assignmentKey();
+    const retain=(!mapKey||mapKey===key)&&!assigned;
+    const typed=retain?$("fVehicle").value:"";
+    if(mapKey&&mapKey!==key&&assigned&&!state.editingLaunch){
+      $("fShift").value="";
+      if($("fOperation").value==="RDA")$("fStartTime").value=$("fEndTime").value="";
+    }
+    mapKey=key;
+    noAssignment=false;
+    const seq=++mapSeq;
     const previous=state.editingLaunch,manual=manualVehicle(),company=$("fCompany").value,day=$("fDate").value;
-    const historical=previous&&!previous.assignmentId&&previous.company===company&&previous.date===day;
+    const historical=previous&&!previous.manualVehicle&&!previous.assignmentId&&previous.company===company&&previous.date===day;
     const editable=previous&&(isAdmin()||historical);
     assigned=null;choices=[];
     $("assignment").classList.add("hidden");
@@ -1310,6 +1319,15 @@
       const result=await apiCall("myAssignments",{company,day});
       if(seq!==mapSeq||key!==assignmentKey())return;
       choices=result.choices;
+      if(!choices.length){
+        noAssignment=true;
+        $("fVehicle").readOnly=false;
+        $("fVehicle").value=typed;
+        $("fVehicle").required=true;
+        $("vehicleStar").hidden=false;
+        mapMessage("Escala não localizada. Confira a companhia e a data. Digite a viatura ou o POP e selecione o turno para continuar.","wait");
+        return;
+      }
       if(choices.length>1){
         $("assignment").innerHTML='<option value="">Selecione a escala</option>'+choices.map((c,i)=>'<option value="'+i+'">'+esc(c.vehicle+" · "+c.from+" às "+c.to)+'</option>').join("");
         $("assignment").classList.remove("hidden");
@@ -1396,7 +1414,7 @@
       if (!$("fCompany").value) return fail("fCompany","Selecione a companhia.");
       if (!$("fDate").value) return fail("fDate","Informe a data de início do serviço.");
       if (!isAdmin() && $("fDate").value > todayIso()) return fail("fDate","Somente administradores podem lançar datas futuras.");
-      if(!manualVehicle()&&(!state.editingLaunch||(!isAdmin()&&(state.editingLaunch.assignmentId||state.editingLaunch.date!==$("fDate").value||state.editingLaunch.company!==$("fCompany").value)))&&(!assigned||mapKey!==assignmentKey()))
+      if(!manualVehicle()&&(!state.editingLaunch||(!isAdmin()&&(state.editingLaunch.assignmentId||state.editingLaunch.manualVehicle||state.editingLaunch.date!==$("fDate").value||state.editingLaunch.company!==$("fCompany").value)))&&((!assigned&&!noAssignment)||mapKey!==assignmentKey()))
         return fail(choices.length>1?"assignment":"reloadMap","Confira sua escala no Mapa Força antes de continuar.");
       if ($("fVehicle").required && !$("fVehicle").value.trim()) return fail("fVehicle","Informe a viatura ou a identificação do POP.");
       if (!SCHEMA.TURNOS.includes($("fShift").value)) return fail("fShift","Selecione o turno do serviço.");

@@ -156,6 +156,7 @@ async function storeLaunch(db,p,user) {
       checkInternal(launch,user,reclassified ? null : previous);
       if(!prior.public_key){
         if(user.role!==ADMIN)await validateAssignment(db,user.id,launch,raw,previous);
+        else if(previous.manualVehicle)launch.manualVehicle=true;
         else if(previous.assignmentId && previous.vehicle===launch.vehicle && previous.date===launch.date && previous.company===launch.company)
           launch.assignmentId=previous.assignmentId;
       }
@@ -257,6 +258,7 @@ async function storeService(db,p,user) {
       startTime:order?.startTime,endTime:order?.endTime,osNumber:order?.osNumber,values:order?.values});
     checkInternal(item,user);
     item.assignmentId=base.assignmentId;
+    if(base.manualVehicle)item.manualVehicle=true;
     if (seen.has(item.osNumber)) throw new ApiFault('OS repetida. Agrupe os resultados da mesma ordem.');
     if (Object.keys(item.values).some(id=>!allowed.has(id))) throw new ApiFault('Indicador incompatível com a OS.');
     seen.add(item.osNumber);
