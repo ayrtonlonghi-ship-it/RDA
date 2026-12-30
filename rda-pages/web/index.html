@@ -269,8 +269,8 @@
               </div>
             </div>
             <div class="field-group">
-              <label class="field-label" for="pubPelotao">Equipe / pelotão</label>
-              <input id="pubPelotao" class="input" type="text" maxlength="80" />
+              <label class="field-label" for="pubVehicle">Viatura</label>
+              <input id="pubVehicle" class="input" type="text" maxlength="80" />
             </div>
             <div class="field-group">
               <label class="field-label" for="pubLocation">Local / endereço <span class="req">*</span></label>
@@ -355,7 +355,7 @@
     <!-- TOPBAR -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Abrir menu">
+        <button id="mobileMenuBtn" style="position:relative" class="mobile-menu-btn" type="button" aria-label="Abrir menu"><span id="pendingDot" hidden style="position:absolute;right:0;top:0;width:10px;height:10px;background:#ffcf20;border-radius:50%"></span>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
           </svg>
@@ -395,7 +395,7 @@
           </button>
           <button class="nav-item admin-only" data-view="policiais" type="button">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            Policiais
+            Policiais <span id="pendingBadge" hidden style="background:#ffcf20;color:#161b22;border-radius:12px;padding:2px 7px" aria-live="polite"></span>
           </button>
 
           <button class="nav-item admin-only" data-view="planilhas" type="button">
@@ -466,7 +466,7 @@
               <select id="rmFilterCompany" class="select"></select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="rmFilterTeam">Equipe</label>
+              <label class="field-label" for="rmFilterTeam">Equipe (histórico)</label>
               <select id="rmFilterTeam" class="select"></select>
             </div>
             <div class="field-group">
@@ -564,7 +564,7 @@
                 <thead>
                   <tr>
                     <th>Data / atividade</th>
-                    <th>Equipe</th>
+                    <th>Viatura</th>
                     <th>Responsável</th>
                     <th>Autuações</th>
                     <th>Status</th>
@@ -596,7 +596,7 @@
               <select id="rgFilterCompany" class="select"></select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="rgFilterTeam">Equipe</label>
+              <label class="field-label" for="rgFilterTeam">Equipe (histórico)</label>
               <select id="rgFilterTeam" class="select"></select>
             </div>
             <div class="field-group">
@@ -691,8 +691,8 @@
                   <input id="fDate" class="input" type="date" required />
                 </div>
                 <div class="field-group">
-                  <label class="field-label" for="fTeam">Equipe / pelotão do serviço <span class="req-star">*</span></label>
-                  <select id="fTeam" class="select" required></select>
+                  <label class="field-label" for="fVehicle">Viatura <span id="vehicleStar" class="req-star">*</span></label>
+                  <input id="fVehicle" class="input" required maxlength="120" autocapitalize="characters" placeholder="Ex.: T-01234 ou POP 01" />
                 </div>
                 <div class="field-group">
                   <label class="field-label" for="fShift">Turno do serviço <span class="req-star">*</span></label>
@@ -844,7 +844,7 @@
               <select id="lcFilterCompany" class="select"></select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="lcFilterTeam">Equipe</label>
+              <label class="field-label" for="lcFilterTeam">Equipe (histórico)</label>
               <select id="lcFilterTeam" class="select"></select>
             </div>
             <div class="field-group">
@@ -862,7 +862,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input id="lcSearch" class="input" type="text" placeholder="Buscar OS, nome, identificação, equipe ou local" />
+            <input id="lcSearch" class="input" type="text" placeholder="Buscar OS, nome, identificação, viatura ou local" />
           </div>
 
           <label class="checkbox-inline">
@@ -887,7 +887,7 @@
                   <tr>
                     <th style="width:36px;"><input id="lcSelectAll" type="checkbox" title="Selecionar todos" /></th>
                     <th>Data / atividade</th>
-                    <th>Equipe</th>
+                    <th>Viatura</th>
                     <th>Responsável</th>
                     <th>Autuações</th>
                     <th>Status</th>
@@ -911,7 +911,7 @@
             <div>
               <div class="page-eyebrow">ADMINISTRAÇÃO</div>
               <h2 class="page-title">Policiais cadastrados</h2>
-              <p class="page-sub">Acesso individual, vinculado à equipe.</p>
+              <p class="page-sub">Acesso individual, vinculado à companhia.</p>
             </div>
             <div class="page-actions">
               <button id="btnOpenOfficerImport" class="btn btn-secondary" type="button">Importar policiais</button>
@@ -929,7 +929,7 @@
 
             <div class="form-grid-2">
               <div><label class="field-label" for="officerCompany">Companhia</label><select id="officerCompany" class="select"></select></div>
-              <div><label class="field-label" for="officerTeam">Equipe</label><select id="officerTeam" class="select"></select></div>
+              <label style="align-self:center;padding:12px"><input type="checkbox" id="pendingOnly"> Somente cadastros pendentes <strong id="pendingTotal"></strong></label>
             </div>
             <div class="page-sub" id="officerCountLabel" style="margin-bottom:12px;">0 de 0 policiais</div>
 
@@ -939,7 +939,7 @@
                   <tr>
                     <th>Policial</th>
                     <th>Identificação</th>
-                    <th>Equipe</th>
+                    <th>Companhia</th>
                     <th>E-mail</th>
                     <th>Acesso</th>
                     <th>Ações</th>
@@ -1060,7 +1060,7 @@
       <div class="modal-head">
         <div>
           <h3 id="officerImportTitle">Importar policiais</h3>
-          <p>Os cadastros entram como Policial. A equipe pode ser definida depois, na aba Policiais. No primeiro acesso, use o RE com dígito e crie uma senha pessoal.</p>
+          <p>Os cadastros entram como Policial. No primeiro acesso, use o RE com dígito e crie uma senha pessoal.</p>
         </div>
         <button class="modal-close" type="button" id="btnCloseOfficerImport" aria-label="Fechar">&times;</button>
       </div>
@@ -1115,10 +1115,6 @@
           <select id="ofCompany" class="select"></select>
         </div>
         <div class="form-grid-2" style="margin-bottom:12px;">
-          <div class="field-group">
-            <label class="field-label" for="ofTeam">Equipe</label>
-            <select id="ofTeam" class="select" required></select>
-          </div>
           <div class="field-group">
             <label class="field-label" for="ofRole">Perfil</label>
             <select id="ofRole" class="select" aria-describedby="ofOwnerHint">
@@ -1205,10 +1201,10 @@
 
   <script src="config.js?v=d1-13"></script>
   <script src="schema.js?v=d1-15"></script>
-  <script src="orders.js?v=2"></script>
-  <script src="force.js?v=3"></script>
-  <script src="app.js?v=d1-29"></script>
-  <script src="publico.js?v=d1-16"></script>
+  <script src="orders.js?v=3"></script>
+  <script src="force.js?v=4"></script>
+  <script src="app.js?v=d1-30"></script>
+  <script src="publico.js?v=d1-17"></script>
 <script src="visual.js?v=2"></script>
 </body>
 </html>

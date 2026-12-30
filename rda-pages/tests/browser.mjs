@@ -170,12 +170,12 @@ try {
           await firstLogin.locator('#changePassModal').waitFor({state:'hidden'});
           const company = firstLogin.locator('#fCompany');
           assert.equal(await company.inputValue(),'2ª Cia');
-          assert.equal(await firstLogin.locator('#fTeam').inputValue(),'');
+          assert.equal(await firstLogin.locator('#fVehicle').inputValue(),'');
           await company.selectOption('4ª Cia');
           assert.equal(await firstLogin.locator('#fArea').inputValue(),'');
           assert.equal(await firstLogin.locator('#fArea').evaluate(el=>el.validity.valueMissing),true);
           await firstLogin.locator('#fArea').fill('Área fictícia');
-          await firstLogin.locator('#fTeam').selectOption('ADM');
+          await firstLogin.locator('#fVehicle').fill('T-01234');
           await firstLogin.locator('#fShift').selectOption('Matutino');
           assert.equal(await firstLogin.locator('#tracks button').count(),5);
           const nextStep = () => firstLogin.locator('#stepNext').click();
@@ -214,7 +214,7 @@ try {
         assert.equal(await page.locator('#ofWarName').inputValue(),'FICTÍCIO');
         assert.equal(await page.locator('#ofRole').inputValue(),'Policial');
         assert.equal(await ownerOption.isEnabled(),true);
-        assert.equal(await page.locator('#ofTeam').inputValue(),'');
+        assert.equal(await page.locator('#ofTeam').count(),0);
         await page.locator('#officerModal [data-close-modal]').click();
         page.once('dialog',dialog=>dialog.accept(importedRe));
         await imported.getByRole('button',{name:'Excluir cadastro'}).click();

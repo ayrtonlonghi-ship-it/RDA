@@ -117,10 +117,10 @@ function validOfficer(p,{self=false,previousRank='',allowUnassignedTeam=false}={
   }
   if (self) return person;
   Object.assign(person,{re:normalizeRe(p.re),company:trim(p.company),team:trim(p.team),role:p.role});
-  const teamValid = schema.equipesDaCompanhia(person.company).includes(person.team) || (allowUnassignedTeam && !person.team);
+  const teamValid = schema.equipesDaCompanhia(person.company).includes(person.team) || !person.team;
   if (!RE.test(person.re) || !companies.includes(person.company) ||
       !teamValid || ![ADMIN,USER].includes(person.role)) {
-    throw new ApiFault(allowUnassignedTeam ? 'Verifique o RE e a companhia.' : 'Verifique o RE, a companhia, a equipe e o perfil.');
+    throw new ApiFault(allowUnassignedTeam ? 'Verifique o RE e a companhia.' : 'Verifique o RE, a companhia e o perfil.');
   }
   return person;
 }
@@ -253,11 +253,13 @@ async function officerAction(db,p,auth,headers) {
     return ok({user:officerView(await db.prepare('SELECT '+officerFields+' FROM officers WHERE id=?').bind(user.id).first())});
   }
   if (action === 'listOfficers') {
+    const {pendingCount}=await db.prepare('SELECT count(*) AS pendingCount FROM officers WHERE deleted_at IS NULL AND active=0 AND registration_hash IS NOT NULL').first();
+    if(p.countOnly)return ok({pendingCount});
     const company = p.company === 'ALL' ? '' : trim(p.company);
     const team = trim(p.team), query = searchable(trim(p.search,160));
     const {results} = await db.prepare(`SELECT ${officerFields} FROM officers WHERE deleted_at IS NULL AND (?='' OR company=?) AND (?='' OR team=?)
       ORDER BY name,re`).bind(company,company,team,team).all();
-    return ok({officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
+    return ok({pendingCount,officers:results.filter(row => searchable(row.name+' '+row.re).includes(query)).map(officerView)});
   }
   if (action === 'importOfficers') return importOfficers(db,p,user.id);
   if (action === 'saveOfficer') {
@@ -297,10 +299,10 @@ async function officerAction(db,p,auth,headers) {
     }
     const newInitialHash = target.initial_re_password && person.re !== target.re ? await passwordHash(person.re) : null;
     const changes = [
-      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=?,email=?,role=?,phone=coalesce(?,phone),
+      db.prepare(`UPDATE officers SET name=?,re=?,war_name=?,rank=?,company=?,team=coalesce(?,team),email=?,role=?,phone=coalesce(?,phone),
         password_hash=coalesce(?,password_hash),updated_at=?,is_owner=?
         WHERE id=? AND updated_at=? AND role=? AND is_owner=? RETURNING id`)
-        .bind(person.name,person.re,person.warName,person.rank,person.company,person.team,person.email,person.role,person.phone,
+        .bind(person.name,person.re,person.warName,person.rank,person.company,p.team===undefined?null:person.team,person.email,person.role,person.phone,
           newInitialHash,now,Number(nextOwner),id,target.updated_at,target.role,target.is_owner),
       db.prepare(`INSERT INTO audit_logs(actor_id,action,subject_id)
         SELECT ?,'officer.update',id FROM officers WHERE id=? AND updated_at=?`).bind(user.id,id,now)
@@ -344,8 +346,8 @@ async function officerAction(db,p,auth,headers) {
     if (typeof p.active !== 'boolean') throw new ApiFault('Informe se o acesso deve ficar ativo.');
     let registrationProof = '';
     if (p.active) {
-      if (!companies.includes(target.company) || !schema.equipesDaCompanhia(target.company).includes(target.team)) {
-        throw new ApiFault('Defina a companhia e a equipe no cadastro antes de ativar.');
+      if (!companies.includes(target.company)) {
+        throw new ApiFault('Defina a companhia no cadastro antes de ativar.');
       }
       if (target.pending_registration) {
         if (!/^[\w-]{12}$/.test(p.registrationCode ?? '')) {

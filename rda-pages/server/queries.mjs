@@ -18,7 +18,7 @@ function monthFilter(p,user) {
   }
   const search = searchable(trim(p.search,180));
   if (search) test(`(instr(search_text,?)>0 OR instr(lower(coalesce(json_extract(data,'$.osNumber'),'')),?)>0 OR (search_text='' AND instr(lower(
-    coalesce(json_extract(data,'$.responsavelNome'),'')||' '||re||' '||coalesce(team,'')||' '||
+    coalesce(json_extract(data,'$.responsavelNome'),'')||' '||re||' '||coalesce(team,'')||' '||coalesce(json_extract(data,'$.vehicle'),'')||' '||
     coalesce(operation,'')||' '||coalesce(json_extract(data,'$.location'),'')||' '||
     coalesce(json_extract(data,'$.area'),'')||' '||coalesce(json_extract(data,'$.notes'),'')),lower(?))>0))`,search,search,trim(p.search,180));
   return {where:tests.join(' AND '),args};

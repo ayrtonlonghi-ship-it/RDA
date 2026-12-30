@@ -18,16 +18,6 @@
     return base.map(c => (typeof c === "string" ? { nome: c } : c));
   }
 
-  function equipesDe(companhia) {
-    if (SCHEMA && typeof SCHEMA.equipesDaCompanhia === "function") {
-      const e = SCHEMA.equipesDaCompanhia(companhia);
-      if (e && e.length) return e;
-    }
-    if (SCHEMA && SCHEMA.EQUIPES_POR_COMPANHIA && SCHEMA.EQUIPES_POR_COMPANHIA[companhia]) {
-      return SCHEMA.EQUIPES_POR_COMPANHIA[companhia];
-    }
-    return SCHEMA.EQUIPES;
-  }
 
   const MONTH_NAMES = [
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -288,7 +278,13 @@
       openChangePasswordModal(true);
       return;
     }
+    showPending(0);
     if (isAdmin()) {
+      $("pendingOnly").checked=false;
+      const user=state.user;
+      apiCall("listOfficers",{countOnly:true}).then(r=>{
+        if(state.user===user && state.view!=="policiais")showPending(r.pendingCount);
+      }).catch(()=>{});
       setView("resumo-mensal");
     } else {
       startNewLaunch();
@@ -303,7 +299,7 @@
     $("userDisplayName").innerHTML = whatsappContact(state.user.phone,name);
     $("userDisplaySub").textContent = `${state.user.re} · ${state.user.isOwner ? "Proprietário" : state.user.role}`;
     $("bannerUserName").innerHTML = `Você está lançando como ${whatsappContact(state.user.phone,name)}`;
-    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""} · ${state.user.team || "Equipe a definir"}`;
+    $("bannerUserSub").textContent = `Identificação ${state.user.re} · ${state.user.companhia || ""}`;
   }
 
   let force;
@@ -376,10 +372,11 @@
         state.launchCursors[state.launchPage + 1] = page.next;
         renderLancamentos();
       } else if (view === "policiais") {
-        const {officers} = await apiCall("listOfficers", {
-          company:$("officerCompany").value, team:$("officerTeam").value, search:$("officerSearch").value
+        const {officers,pendingCount} = await apiCall("listOfficers", {
+          company:$("officerCompany").value, search:$("officerSearch").value
         });
         if (current()) {
+          showPending(pendingCount);
           state.officers = officers;
           renderOfficers();
         }
@@ -469,11 +466,6 @@
     });
   }
 
-  function populateTeamOptions(sel, companhia) {
-    const equipes = equipesDe(companhia);
-    sel.innerHTML = '<option value="">Selecione a equipe</option>' +
-      equipes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
-  }
 
   function populateFilterSelects() {
     populateCompanySelects();
@@ -511,8 +503,6 @@
       const comps = listaCompanhias();
       fCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     }
-    populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
-    $("officerTeam").innerHTML = '<option value="">Todas as equipes</option>' + SCHEMA.EQUIPES.map(t => `<option>${esc(t)}</option>`).join("");
     $("rgFilterActivity").innerHTML = $("rmFilterActivity").innerHTML;
     $("fShift").innerHTML = `<option value="">Selecione o turno</option>` +
       SCHEMA.TURNOS.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
@@ -522,7 +512,6 @@
       const comps = listaCompanhias();
       ofCompany.innerHTML = comps.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     }
-    populateTeamOptions($("ofTeam"),ofCompany?.value);
   }
 
   function launchStatusHtml(item) {
@@ -795,7 +784,7 @@
   // Only new ordinary services can include OS. Saved rows use the existing edit screen.
   let serviceOrders = [];
   const osSections = SCHEMA.ATIVIDADES["OS - Ordens de Serviço"].sections;
-  const canCombine = () => !state.editingLaunch && $("fOperation").value === "RDA" && !isDejemDelegadaTeam($("fTeam").value);
+  const canCombine = () => !state.editingLaunch && $("fOperation").value === "RDA" && !isDejemDelegadaTeam(routingTeam());
   function shiftSummary(values) {
     const total = key => SCHEMA.TOTAIS[key].reduce((sum,id)=>sum+num(values[id]),0);
     return num(values.r61)+" pessoas abordadas · "+total("r46")+" veículos fiscalizados · "+total("r55")+" autuações";
@@ -908,20 +897,20 @@
     state.editingLaunch = null;
     state.formValues = {};
     state.formBos = [];
-    $("nlEyebrow").textContent = "REGISTRO DA EQUIPE";
+    $("nlEyebrow").textContent = "REGISTRO DO SERVIÇO";
     $("nlTitle").textContent = "Novo lançamento";
     $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
     $("btnCancelEdit").classList.add("hidden");
     $("fOperation").disabled = false;
-    $("fTeam").disabled = false;
+    $("fVehicle").required = true;
+    $("vehicleStar").hidden = false;
+    $("fVehicle").value = "";
 
     $("fDate").value = todayIso();
     const compUser = state.user && state.user.companhia ? state.user.companhia : "2ª Cia";
     if ($("fCompany")) {
       $("fCompany").value = compUser;
     }
-    populateTeamOptions($("fTeam"), compUser);
-    $("fTeam").value = equipesDe(compUser).includes(state.user?.team) ? state.user.team : "";
     $("fOperation").value = "RDA";
     $("fShift").value = "";
     $("fStartTime").value = "";
@@ -955,11 +944,9 @@
     if ($("fCompany")) {
       $("fCompany").value = launch.company || (state.user && state.user.companhia) || "2ª Cia";
     }
-    populateTeamOptions($("fTeam"), $("fCompany") ? $("fCompany").value : "");
-    const legacy = isDejemDelegadaTeam(launch.team);
-    if (legacy) $("fTeam").add(new Option("Operação sem equipe",launch.team));
-    $("fTeam").disabled = legacy && !isAdmin();
-    $("fTeam").value = launch.team || "ADM";
+    $("fVehicle").required = Boolean(launch.vehicle);
+    $("vehicleStar").hidden = !$("fVehicle").required;
+    $("fVehicle").value = launch.vehicle || "";
     $("fOperation").value = launch.operation || "RDA";
     $("fOperation").disabled = !isAdmin();
     $("fShift").value = launch.shift || "";
@@ -989,7 +976,7 @@
       drafts.set(draftStorageKey(op), JSON.stringify({
         date: $("fDate").value,
         company: $("fCompany").value,
-        team: $("fTeam").value,
+        vehicle: $("fVehicle").value,
         shift: $("fShift").value,
         startTime: $("fStartTime").value,
         endTime: $("fEndTime").value,
@@ -1019,11 +1006,8 @@
       if (d.date) $("fDate").value = d.date;
       if (listaCompanhias().some(unit => unit.nome === d.company)) {
         $("fCompany").value = d.company;
-        const team = $("fTeam").value;
-        populateTeamOptions($("fTeam"),d.company);
-        if (equipesDe(d.company).includes(team)) $("fTeam").value = team;
       }
-      if (equipesDe($("fCompany").value).includes(d.team)) $("fTeam").value = d.team;
+      if (d.vehicle) $("fVehicle").value = d.vehicle;
       if (d.shift) $("fShift").value = d.shift;
       if (d.startTime) $("fStartTime").value = d.startTime;
       if (d.endTime) $("fEndTime").value = d.endTime;
@@ -1049,8 +1033,14 @@
     return launch.operation === "RDA" && isDejemDelegadaTeam(launch.team) ? launch.team.split(" ")[0].toUpperCase() : launch.operation;
   }
 
+  function routingTeam(){
+    const team=state.editingLaunch?.team || "";
+    return isDejemDelegadaTeam(team) && $("fOperation").value!=="RDA" ? "" : team;
+  }
   function launchTeamLabel(launch) {
-    return isDejemDelegadaTeam(launch.team) ? launch.pelotao || "" : launch.team;
+    if (launch.vehicle) return launch.vehicle;
+    const oldTeam = isDejemDelegadaTeam(launch.team) ? launch.pelotao : launch.team;
+    return oldTeam ? "Equipe " + oldTeam : "";
   }
 
   // Roteamento DEJEM/DELEGADA: em lançamentos RDA dessas equipes, somente os indicadores
@@ -1068,17 +1058,11 @@
   }
 
   function applyTeamShiftRules() {
-    const team = $("fTeam").value;
+    const team = routingTeam();
     const op = $("fOperation").value;
     const isDejemTeam = /^DEJEM\b/i.test(team);
     const isDelegadaTeam = /^DELEGADA\b/i.test(team);
 
-    // Sugere turno automático se compatível com equipe DEJEM/DELEGADA
-    if (!$("fTeam").disabled && (isDejemTeam || isDelegadaTeam)) {
-      if (/noturn/i.test(team)) $("fShift").value = "Noturno";
-      else if (/vespert/i.test(team)) $("fShift").value = "Vespertino";
-      else if (/matut/i.test(team)) $("fShift").value = "Matutino";
-    }
 
     const showRouting = op === "RDA" && (isDejemTeam || isDelegadaTeam);
     $("routingHint").classList.toggle("hidden", !showRouting);
@@ -1126,7 +1110,7 @@
   }
 
   function countReports() {
-    return state.formBos.length && SCHEMA.indicadoresEditaveis($("fOperation").value,$("fTeam").value).has("r8")
+    return state.formBos.length && SCHEMA.indicadoresEditaveis($("fOperation").value,routingTeam()).has("r8")
       ? state.formBos.length : 0;
   }
 
@@ -1134,7 +1118,7 @@
     const reports = countReports();
     if (reports) state.formValues.r8 = String(reports);
     const op = $("fOperation").value || "RDA";
-    const team = $("fTeam").value || "";
+    const team = routingTeam() || "";
     const cfg = SCHEMA.ATIVIDADES[op] || SCHEMA.ATIVIDADES["RDA"];
     const sections = sectionsFor(op, team);
     const q = norm($("metricSearch").value);
@@ -1332,7 +1316,7 @@
       if (!$("fCompany").value) return fail("fCompany","Selecione a companhia.");
       if (!$("fDate").value) return fail("fDate","Informe a data de início do serviço.");
       if (!isAdmin() && $("fDate").value > todayIso()) return fail("fDate","Somente administradores podem lançar datas futuras.");
-      if (!$("fTeam").value) return fail("fTeam","Selecione a equipe / pelotão.");
+      if ($("fVehicle").required && !$("fVehicle").value.trim()) return fail("fVehicle","Informe a viatura ou a identificação do POP.");
       if (!SCHEMA.TURNOS.includes($("fShift").value)) return fail("fShift","Selecione o turno do serviço.");
       if (!$("fArea").value.trim()) return fail("fArea","Informe o batalhão de área / CPA.");
       const cfg = SCHEMA.ATIVIDADES[op];
@@ -1346,7 +1330,7 @@
     }
     if (key === "results") {
       // A busca e os grupos recolhidos removem campos do DOM, mas seus valores continuam no rascunho.
-      for (const section of sectionsFor(op,$("fTeam").value)) {
+      for (const section of sectionsFor(op,routingTeam())) {
         for (const f of section.fields) {
           if (f.autoTotal || f.lockedInRda) continue;
           const n = Number(state.formValues[f.id] || 0);
@@ -1407,7 +1391,7 @@
 
   function reviewService() {
     const op = $("fOperation").value;
-    const team = $("fTeam").value;
+    const team = routingTeam();
     const values = collectCleanValues(op,team);
     const ordersForShift = canCombine() ? serviceOrders : [];
     const bo = state.formBos.filter(b => Object.values(b).some(Boolean));
@@ -1419,7 +1403,7 @@
       .map(f=>`<div class="row"><span>${esc(f.label)}</span><b>${get(v,f.id).toLocaleString("pt-BR",{maximumFractionDigits:3})}</b></div>`).join("")
       || "<small>Nenhum indicador preenchido.</small>";
     const scores = [["Pessoas abordadas","r61"],["Veículos fiscalizados","r46"],["Autuações","r55"],["Veículos removidos","r36"]];
-    const header = [$("fCompany").value,formatDateBr($("fDate").value),team,$("fShift").value,op,
+    const header = [$("fCompany").value,formatDateBr($("fDate").value),$("fVehicle").value.trim().toUpperCase(),$("fShift").value,op,
       SCHEMA.ATIVIDADES[op].hasOsNumber ? SCHEMA.numeroOS($("fOsNumber").value) : ""];
     const details = [[$("fStartTime").value,$("fEndTime").value].filter(Boolean).join(" – "),$("fArea").value,$("fLocation").value];
     const orderDetails = ordersForShift.map(o=>part("orders","OS "+SCHEMA.numeroOS(o.osNumber),
@@ -1445,7 +1429,7 @@
       item.version > 1 ? "RDA DIÁRIO — RETIFICADO" : "RDA DIÁRIO",
       `Data: ${formatDateBr(item.date)}`,
       `Companhia: ${item.company || "2ª Cia"}`,
-      ...(launchTeamLabel(item) ? [`Equipe: ${launchTeamLabel(item)}`] : []),
+      ...(launchTeamLabel(item) ? [`${item.vehicle?"Viatura":"Histórico"}: ${launchTeamLabel(item)}`] : []),
       `Turno: ${item.shift}`,
       `Atividade: ${op}`,
       `Responsável: ${item.responsavelNome} (${item.responsavelRe})`
@@ -1623,8 +1607,16 @@
   }
 
   // ===== VIEW 5: POLICIAIS (ADMIN) =====
+  function showPending(n){
+    $("pendingBadge").hidden=$("pendingDot").hidden=!n;
+    $("mobileMenuBtn").setAttribute("aria-label",n?"Abrir menu, há cadastros pendentes":"Abrir menu");
+    $("pendingTotal").textContent=n?"("+n+")":"";
+    $("pendingBadge").textContent=n ? n+" pendente"+(n===1?"":"s") : "";
+  }
+
   function renderOfficers() {
-    const filtered = state.officers;
+    const filtered = state.officers.filter(o=>!$("pendingOnly").checked || (o.pendingRegistration && !o.active));
+    filtered.sort((a,b)=>Number(b.pendingRegistration&&!b.active)-Number(a.pendingRegistration&&!a.active));
     $("officerCountLabel").textContent = `${filtered.length} policial(is)`;
 
     if (!filtered.length) {
@@ -1641,8 +1633,7 @@
         </td>
         <td>${esc(o.re)}</td>
         <td>
-          <div class="cell-main">${esc(o.team || "A definir")}</div>
-          <div class="cell-sub">${esc(o.companhia || "A definir")}</div>
+          <div class="cell-main">${esc(o.companhia || "A definir")}</div>
         </td>
         <td>
           ${esc(o.email || "—")}
@@ -1676,7 +1667,7 @@
     $("ofRank").value = officer?.rank || "";
     $("ofRank").disabled = !isAdmin() || (officer?.id === state.user.id && !state.user.isOwner);
     $("ofPhone").value = officer?.phone || "";
-    $("ofCompany").disabled = $("ofTeam").disabled = !isAdmin();
+    $("ofCompany").disabled = !isAdmin();
     $("ofRe").disabled = !isAdmin() || Boolean(officer?.isOwner);
     const roleField = $("ofRole");
     roleField.querySelector('option[value="Proprietário"]')?.remove();
@@ -1697,14 +1688,13 @@
       (Boolean(officer?.isOwner) && !state.user?.isPrimaryOwner);
     $("ofRe").value = officer ? officer.re : "";
     $("ofEmail").value = officer ? (officer.email || "") : "";
-    $("ofTeam").value = officer ? officer.team : "ADM";
     if ($("ofCompany")) $("ofCompany").value = officer ? officer.companhia : "2ª Cia";
     roleField.value = officer?.isOwner ? "Proprietário" : officer?.role || "Policial";
     $("ofPass").value = "";
 
     if (officer) {
       $("officerModalTitle").textContent = "Editar policial";
-      $("officerModalSub").textContent = "Atualize nome, identificação, e-mail, equipe ou perfil.";
+      $("officerModalSub").textContent = "Atualize nome, identificação, e-mail, companhia ou perfil.";
       $("ofPassWrap").classList.add("hidden");
       $("ofPass").required = false;
       $("ofSubmitBtn").textContent = "Salvar alterações";
@@ -2308,31 +2298,16 @@
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
-        // Equipes por companhia: mantém a equipe escolhida se ela existir na nova companhia
-        const equipeAnterior = $("fTeam").value;
-        populateTeamOptions($("fTeam"), $("fCompany").value);
-        if ($("fTeam").disabled && isDejemDelegadaTeam(equipeAnterior)) $("fTeam").add(new Option("Operação sem equipe",equipeAnterior));
-        const opcoes = Array.from($("fTeam").options).map(o => o.value);
-        $("fTeam").value = opcoes.includes(equipeAnterior) ? equipeAnterior : "";
         applyTeamShiftRules();
         renderLaunchFormView();
         saveDraft();
       };
     }
-    $("fTeam").onchange = () => {
-      applyTeamShiftRules();
-      // Re-renderiza os indicadores: no roteamento DEJEM/DELEGADA a lista de campos visíveis depende da equipe
-      renderLaunchFormView();
-      saveDraft();
-    };
     $("fOperation").onchange = () => {
       if (!state.editingLaunch) {
         state.formValues = {};
         state.formBos = [];
         loadDraftForCurrentOp();
-      } else if ($("fOperation").value !== "RDA" && isDejemDelegadaTeam($("fTeam").value)) {
-        populateTeamOptions($("fTeam"),$("fCompany").value);
-        $("fTeam").value = "";
       }
       renderLaunchFormView();
     };
@@ -2346,7 +2321,7 @@
         input.value = input.value.slice(0,6)+"/"+input.value.slice(6);
       }
     };
-    ["fDate", "fShift", "fStartTime", "fEndTime", "fLocation", "fArea", "fOsNumber", "fNotes"].forEach(id => {
+    ["fVehicle", "fDate", "fShift", "fStartTime", "fEndTime", "fLocation", "fArea", "fOsNumber", "fNotes"].forEach(id => {
       $(id).addEventListener("input", saveDraft);
       $(id).addEventListener("change", saveDraft);
     });
@@ -2366,7 +2341,7 @@
       updateServiceTotals();
       const op = $("fOperation").value;
       let filled = 0;
-      sectionsFor(op, $("fTeam").value).forEach(s => s.fields.forEach(f => {
+      sectionsFor(op, routingTeam()).forEach(s => s.fields.forEach(f => {
         if (!f.lockedInRda && !f.autoTotal && state.formValues[f.id] !== undefined && state.formValues[f.id] !== "") filled++;
       }));
       $("filledCountBadge").textContent = `${filled} ${filled === 1 ? "campo preenchido" : "campos preenchidos"}`;
@@ -2446,7 +2421,7 @@
       if (!checkAllSteps()) return;
 
       const op = $("fOperation").value;
-      const team = $("fTeam").value;
+      const team = routingTeam();
       const company = $("fCompany") ? $("fCompany").value : (state.user && state.user.companhia) || "2ª Cia";
       const isDejemOrDelegadaRda = op === "RDA" && (/^DEJEM\b/i.test(team) || /^DELEGADA\b/i.test(team));
 
@@ -2470,6 +2445,7 @@
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
+          vehicle: $("fVehicle").value.trim().toUpperCase(),
           company,
           shift: $("fShift").value,
           operation: op,
@@ -2524,7 +2500,8 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { if (state.view === "policiais") loadCurrentView(); }, 250);
     };
-    $("officerCompany").onchange = $("officerTeam").onchange = () => loadCurrentView();
+    $("officerCompany").onchange = () => loadCurrentView();
+    $("pendingOnly").onchange = renderOfficers;
     $("btnOpenNewOfficer").onclick = () => openOfficerModal(null);
     bindOfficerImport();
 
@@ -2584,7 +2561,7 @@
         const actionTxt = off.active ? "desativar" : "reativar";
         let registrationCode;
         if (!off.active && off.pendingRegistration) {
-          if (!off.companhia || !off.team) return toast("Defina a companhia e a equipe em Editar cadastro.");
+          if (!off.companhia) return toast("Defina a companhia em Editar cadastro.");
           registrationCode = prompt(`Confirme a identidade de ${off.name} por um canal institucional já conhecido. Digite o código que o policial recebeu no cadastro.`)?.trim();
           if (!registrationCode) return;
         } else if (!confirm(`Deseja ${actionTxt} o acesso de ${off.name}?`)) return;
@@ -2612,7 +2589,6 @@
         phone: $("ofPhone").value,
         re: $("ofRe").value.trim(),
         email: ofEmail,
-        team: $("ofTeam").value,
         company: $("ofCompany") ? $("ofCompany").value : undefined,
         role: $("ofRole").value === "Proprietário" ? "Administrador" : $("ofRole").value,
         isOwner: $("ofRole").value === "Proprietário",
@@ -2620,7 +2596,7 @@
       };
       try {
         const changedPermissions = isAdmin() && (payload.isOwner !== state.user.isOwner ||
-          ["re","company","role","team","rank"].some(field =>
+          ["re","company","role","rank"].some(field =>
             payload[field] !== (field === "company" ? state.user.companhia : state.user[field])));
         if (id === state.user.id && !changedPermissions) {
           const res = await apiCall("saveProfile", payload);

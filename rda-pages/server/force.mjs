@@ -1,6 +1,6 @@
 // The catalog and each company/day have independent optimistic revisions.
 const forceCatalogKey = '@catalog';
-const forceRoles = ['Apoio','Revezamento','Saturação','Policiamento de Trânsito'];
+const forceRoles = ['Apoio','Revezamento','Saturação','CPP'];
 const forceRegimes = ['12x36','5x2','Dejem','Delegada','Intermediário'];
 function forceText(value,max,optional=false){
   const s=typeof value==='string'?value.trim():'';
@@ -16,17 +16,23 @@ function cleanCatalog(raw){
       const code=forceText(entry?.code,24).toUpperCase(), info=forceText(entry?.info,200);
       const key=code.replace(/[^A-Z0-9]/g,'');
       if(!key||seen.has(key)||typeof entry.active!=='boolean'||(type==='fleet'?
-        !['Guincho','Viatura','Moto','Base móvel'].includes(info):!/^CPP (?:0[1-9]|[1-9]\d{1,4})$/.test(code)))
+        !['Guincho','Viatura','Moto','Motocicleta','Base móvel'].includes(info):!/^CPP (?:0[1-9]|[1-9]\d{1,4})$/.test(code)))
         throw new ApiFault('Confira prefixos, tipos e números de CPP. Não repita códigos.');
       seen.add(key);
-      return {code,info,active:entry.active};
+      return {code,info:type==='fleet'&&info==='Moto'?'Motocicleta':info,active:entry.active};
     });
   }
   return result;
 }
 async function forceRead(db,company,day){
   const row=await db.prepare('SELECT version,data FROM force_maps WHERE company=? AND day=?').bind(company,day).first();
-  return {version:row?.version||0,data:row?JSON.parse(row.data):day===forceCatalogKey?{fleet:[],points:[]}:{brief:'',teams:[]}};
+  const data=row?JSON.parse(row.data):day===forceCatalogKey?{fleet:[],points:[]}:{brief:'',teams:[]};
+  for(const v of data.fleet||[])if(v.info==='Moto')v.info='Motocicleta';
+  for(const t of data.teams||[]){
+    for(const v of t.vehicles||[])if(v.info==='Moto')v.info='Motocicleta';
+    if(t.role==='Policiamento de Trânsito'&&t.cpp)t.role='CPP';
+  }
+  return {version:row?.version||0,data};
 }
 async function forceWrite(db,user,company,day,data,version){
   if(!Number.isSafeInteger(version)||version<0)throw new ApiFault('Versão inválida.');
@@ -96,9 +102,12 @@ function cleanForceDay(p,roster,catalog,old){
         x.v=item.v;x.tow=x.vehicles[0].info==='Guincho';
         if(/Sgt PM$/i.test(x.members[0].rank))x.role='CGP';
         else if(x.tow)x.role='Guincho';
+        else if(item.role==='Policiamento de Trânsito'&&item.cpp)x.role='CPP';
+        else if(item.role==='Policiamento de Trânsito'&&prior?.role===item.role)x.role=item.role;
         else if(forceRoles.includes(item.role))x.role=item.role;
         else throw new ApiFault('Selecione a função da equipe.');
       }
+      if(x.role==='CPP'&&!item.cpp)throw new ApiFault('Selecione o número do CPP de visibilidade.');
       if(item.cpp){
         const point=catalog.points.find(t=>t.code===item.cpp&&t.active);
         if(!point&&item.cpp!==prior?.cpp)throw new ApiFault('Selecione um CPP ativo da companhia.');
@@ -115,7 +124,7 @@ function cleanForceDay(p,roster,catalog,old){
 async function forceStatus(db,company,day,teams){
   const sent=new Set();
   if(!teams.length)return [];
-  const {results}=await db.prepare(`SELECT officer_id AS officer,json_extract(data,'$.team') AS team,
+  const {results}=await db.prepare(`SELECT officer_id AS officer,json_extract(data,'$.team') AS team,json_extract(data,'$.vehicle') AS vehicle,
     json_extract(data,'$.startTime') AS start,json_extract(data,'$.endTime') AS finish
     FROM launches WHERE company=? AND deleted=0 AND day=? AND public_key IS NULL
     AND json_extract(data,'$.operation')='RDA'`).bind(company,day).all();
@@ -123,7 +132,11 @@ async function forceStatus(db,company,day,teams){
     if(!r.officer||publicTeamActivity(r.team))continue;
     let matches=teams.filter(t=>t.v&&t.members.some(m=>m.id===r.officer));
     if(r.start&&r.finish&&r.start!==r.finish)matches=matches.filter(t=>forceOverlap(t,{from:r.start,to:r.finish}));
-    if(matches.length>1)matches=matches.filter(t=>t.g===r.team);
+    if(matches.length>1&&r.vehicle){
+      const key=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+      matches=matches.filter(t=>[t.v,...forceVehicles(t).map(v=>v.code)].some(v=>key(v)===key(r.vehicle)));
+    }
+    if(matches.length>1&&r.team)matches=matches.filter(t=>t.g===r.team);
     if(matches.length===1)sent.add(matches[0].id);
   }
   return [...sent];

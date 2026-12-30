@@ -6,7 +6,7 @@ const fields = {
   date:'Data', company:'Companhia', team:'Equipe', shift:'Turno', operation:'Atividade',
   responsavelNome:'Responsável', responsavelRe:'RE', startTime:'Início', endTime:'Fim',
   location:'Local', area:'Área', osNumber:'OS', atividade:'Atividade declarada', pelotao:'Equipe declarada', idEscala:'ID da escala', protocolo:'Protocolo',
-  notes:'Observações', id:'ID do lançamento'
+  notes:'Observações', id:'ID do lançamento', vehicle:'Viatura'
 };
 const names = Object.keys(fields);
 const boFields = ['vehicle','ticket','nature','station','bopc'];

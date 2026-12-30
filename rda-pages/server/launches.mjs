@@ -6,7 +6,7 @@ const publicTeamActivity = team => /^(DEJEM|DELEGADA)\b/i.exec(team || '')?.[1].
 const boKeys = ['vehicle','ticket','nature','station','bopc'];
 const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
 const periodFormatter = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
-const launchSearch = launch => searchable([launch.responsavelNome,launch.responsavelRe,launch.team,
+const launchSearch = launch => searchable([launch.responsavelNome,launch.responsavelRe,launch.team,launch.vehicle,
   launch.operation,launch.location,launch.area,launch.notes].join(' '));
 const ownership = '(officer_id=? OR (officer_id IS NULL AND public_key IS NULL AND re=?))';
 
@@ -23,6 +23,7 @@ function cleanLaunch(raw) {
     'location','area','startTime','endTime','osNumber','notes']) {
     item[key] = trim(raw[key],key === 'notes' ? 8000 : 200);
   }
+  item.vehicle = trim(raw.vehicle,120).toUpperCase();
   if (!item.area) throw new ApiFault('Informe o batalhão de área / CPA.');
   item.re = normalizeRe(raw.re);
   item.idEscala = item.idEscala.toUpperCase();
@@ -68,8 +69,10 @@ function checkInternal(launch,user,previous) {
     throw new ApiFault('Somente administradores podem lançar datas futuras.',403);
   }
   const cfg = Object.hasOwn(schema.ATIVIDADES,launch.operation) && schema.ATIVIDADES[launch.operation];
-  if (!cfg || (!schema.equipesDaCompanhia(launch.company).includes(launch.team) && launch.team !== previous?.team)) {
-    throw new ApiFault('Confira a atividade e a equipe do serviço.');
+  if (!cfg || (launch.team
+      ? !schema.equipesDaCompanhia(launch.company).includes(launch.team) && launch.team !== previous?.team
+      : !launch.vehicle && (!previous || Boolean(previous.vehicle)))) {
+    throw new ApiFault('Confira a atividade e a viatura do serviço.');
   }
   if (launch.bo.length && schema.indicadoresEditaveis(launch.operation,launch.team).has('r8')) {
     if (launch.bo.some(record => !boKeys.some(key => record[key]))) {
@@ -242,8 +245,8 @@ async function storeService(db,p,user) {
   const seen = new Set();
   const rows = [base];
   for (const order of p.orders) {
-    const {company,date,shift,team} = base;
-    const item = cleanLaunch({company,date,shift,team,operation,area:order?.area,
+    const {company,date,shift,vehicle,team} = base;
+    const item = cleanLaunch({company,date,shift,vehicle,team,operation,area:order?.area,
       startTime:order?.startTime,endTime:order?.endTime,osNumber:order?.osNumber,values:order?.values});
     checkInternal(item,user);
     if (seen.has(item.osNumber)) throw new ApiFault('OS repetida. Agrupe os resultados da mesma ordem.');

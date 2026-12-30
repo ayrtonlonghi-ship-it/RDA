@@ -350,7 +350,7 @@
       idEscala: $("pubEscala").value.replace(/\s+/g, " ").trim().toUpperCase(),
       date: $("pubDate").value,
       shift: $("pubShift").value,
-      pelotao: $("pubPelotao").value.trim(),
+      vehicle: $("pubVehicle").value.trim(),
       location: $("pubLocation").value.trim(),
       area: $("pubArea").value.trim(),
       startTime: $("pubStart").value,
@@ -366,7 +366,7 @@
     $("pubEscala").value = h.idEscala || "";
     $("pubDate").value = h.date || todayIso();
     $("pubShift").value = h.shift || "";
-    $("pubPelotao").value = h.pelotao || "";
+    $("pubVehicle").value = h.vehicle || "";
     $("pubLocation").value = h.location || "";
     $("pubArea").value = h.area || "";
     $("pubStart").value = h.startTime || "";
@@ -456,7 +456,7 @@
     if (!st.bos.length) st.bos = [emptyBo()];
     setHeaderFields({
       company: l.company, nome: l.nome, re: l.re, idEscala: l.idEscala, date: l.date, shift: l.shift,
-      pelotao: l.pelotao, location: l.location, area: l.area,
+      vehicle: l.vehicle, location: l.location, area: l.area,
       startTime: l.startTime, endTime: l.endTime, notes: l.notes
     });
     // a data original pode ser "ontem" — mantém dentro do limite permitido
@@ -551,7 +551,7 @@
         company: h.company,
         atividade: st.atividade,
         nome: h.nome, re: h.re, idEscala: h.idEscala,
-        date: h.date, shift: h.shift, pelotao: h.pelotao,
+        date: h.date, shift: h.shift, vehicle: h.vehicle,
         location: h.location, area: h.area, startTime: h.startTime, endTime: h.endTime,
         values,
         bo: st.bos.filter(boHasData).map(b => ({
@@ -593,7 +593,7 @@
         ${row("Data de início", dateBr(p.date))}
         ${row("Turno", p.shift)}
         ${row("Equipe na planilha", equipePlanilha(p.atividade, p.shift))}
-        ${p.pelotao ? row("Equipe / pelotão", p.pelotao) : ""}
+        ${p.vehicle ? row("Viatura", p.vehicle) : ""}
         ${row("Local / endereço", p.location)}
         ${p.area ? row("Batalhão de área / CPA", p.area) : ""}
         ${row("Horário", `${p.startTime} às ${p.endTime}`)}

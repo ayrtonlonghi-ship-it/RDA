@@ -146,7 +146,7 @@ window.createOrdersView = function createOrdersView({
     const headers = single ? ["Responsável","Ação",...headings] : [mode === 0 ? "Companhia" : "Data","Lançamentos",...headings];
     const body = single ? items.map(item =>
       "<tr><td>"+whatsappContact(item.responsavelTelefone,item.responsavelNome || item.responsavelRe)+
-      '<div class="cell-sub">'+esc([formatDateBr(item.date),item.company,item.team,item.shift].filter(Boolean).join(" · "))+
+      '<div class="cell-sub">'+esc([formatDateBr(item.date),item.company,item.vehicle || item.team,item.shift].filter(Boolean).join(" · "))+
       '</div><div class="cell-sub">'+esc(item.osNumber || "Sem número")+'</div></td>'+
       '<td><button type="button" class="link-action" data-os-edit="'+esc(item.id)+'">Editar</button></td>'+
       cells(measures([item]))+"</tr>").join("") :
@@ -177,8 +177,8 @@ window.createOrdersView = function createOrdersView({
           ["Lançamentos",items.length],...indicators.map(field => [field.label,sums[field.id]])]],
         ["Por companhia",[["Companhia",...columns],...breakdown(items,"company"),["Total da OS",items.length,...measures(items)]]],
         ["Por dia",[["Data",...columns],...breakdown(items,"date"),["Total da OS",items.length,...measures(items)]]],
-        ["Lançamentos",[["Data","Companhia","Responsável","RE","Equipe","Turno","Área","Início","Fim",...indicators.map(f => f.label)],
-          ...items.map(item => [formatDateBr(item.date),item.company,item.responsavelNome,item.responsavelRe,item.team,item.shift,
+        ["Lançamentos",[["Data","Companhia","Responsável","RE","Viatura / equipe anterior","Turno","Área","Início","Fim",...indicators.map(f => f.label)],
+          ...items.map(item => [formatDateBr(item.date),item.company,item.responsavelNome,item.responsavelRe,item.vehicle || item.team,item.shift,
             item.area,item.startTime,item.endTime,...indicators.map(f => value(item,f.id))])]]
       ];
       const safe = (selected || "sem-numero").replace(/[^A-Z0-9_-]+/g,"-").slice(0,80);
