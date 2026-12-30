@@ -22,7 +22,10 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
     const clock=x=>x.from.replace(':','h')+' às '+x.to.replace(':','h');
     const who=m=>[m.rank,m.re,m.warName||m.name].filter(Boolean).join(' ').toUpperCase();
     const button=(id,label,css='')=>`<button type="button" class="${css}" id="${id}">${label}</button>`;
-    const readOnly=!admin&&user.isOwner;
+    const readOnly=!admin&&user.isOwner&&!user.isPrimaryOwner;
+    const vehicleTypes=['Viatura','Moto','Base móvel','Guincho'];
+    const vehicles=t=>!t?.v||t.pop?[]:t.vehicles||[{code:t.v,info:t.tow?'Guincho':'Viatura'}];
+    const unitLabel=t=>t.pop?t.v:vehicles(t).map(v=>(v.info==='Viatura'||v.info===t.role?'':v.info+' ')+v.code).join(' / ')||t.role;
     const restricted=!user.isOwner&&(admin||!officer(user));
     let company=user.companhia||SCHEMA.COMPANHIAS[0],day=todayIso(),tab=0,version=0,stamp='';
     let postponed=false;
@@ -124,7 +127,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
     }
     function renderCatalog(){
       const points=tab===0,kind=points?'points':'fleet',list=catalog[kind];
-      $('body').innerHTML=tabs(['CPPs de visibilidade','Viaturas e guinchos'])+`
+      $('body').innerHTML=tabs(['CPPs de visibilidade','Frota'])+`
       <div class="card"><div class="row"><h2 class="sect">${points?'Pontos de visibilidade':'Frota'} · ${esc(company)}</h2>
       <div class="actions">${button('bulk','Colar do Excel')}${button('add',points?'＋ Novo CPP':'＋ Novo veículo','yellow')}</div></div>
       <input id="query" type="search" aria-label="Pesquisa" placeholder="${points?'Buscar número ou endereço':'Buscar prefixo ou tipo'}"><div id="entries"></div></div>`;
@@ -133,10 +136,10 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
       function entry(i=-1,batch=false){
         const x=list[i]||{};
         modal(batch?'Colar do Excel':(i<0?'Cadastrar':'Editar')+(points?' CPP':' veículo'),batch?
-          `<p class="notice">Cole duas colunas sem cabeçalho, uma linha por item. ${points?'Número do CPP e endereço':'Prefixo e tipo (Viatura ou Guincho)'}. Use tabulação ou ponto e vírgula.</p>
+          `<p class="notice">Cole duas colunas sem cabeçalho, uma linha por item. ${points?'Número do CPP e endereço':'Prefixo e tipo (Viatura, Moto, Base móvel ou Guincho)'}. Use tabulação ou ponto e vírgula.</p>
           <textarea id="batch" placeholder="${points?'01;Rua Exemplo, 123':'GCH-123;Guincho'}"></textarea>`+button('commit','Importar lista','yellow'):
           `<div class="grid"><label class="full">${points?'Número do CPP':'Prefixo'}<input maxlength="24" id="code" value="${esc(points?x.code?.slice(4)||'':x.code||'')}"></label>
-          <label class="full">${points?`Local de visibilidade<input id="info" maxlength="200" value="${esc(x.info||'')}">`:`Tipo<select id="info">${options(['Viatura','Guincho'],x.info)}</select>`}</label></div>`+button('commit','Salvar cadastro','yellow'));
+          <label class="full">${points?`Local de visibilidade<input id="info" maxlength="200" value="${esc(x.info||'')}">`:`Tipo<select id="info">${options(vehicleTypes,x.info)}</select>`}</label></div>`+button('commit','Salvar cadastro','yellow'));
         $('commit').onclick=()=>{
           const items=batch?$('batch').value.trim().split(/\r?\n/).map(line=>line.split(/[;\t]/)): [[$('code').value,$('info').value]];
           const next=list.slice();
@@ -145,7 +148,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
             if(points){
               const num=code.replace(/^CPP[ -]*/,'');
               code=/^\d{1,5}$/.test(num)&&+num?'CPP '+String(+num).padStart(2,'0'):'';
-            }else info=['Viatura','Guincho'].find(v=>norm(v)===norm(info));
+            }else info=vehicleTypes.find(v=>norm(v)===norm(info));
             if(!norm(code)||!info||next.some((v,n)=>n!==i&&norm(v.code)===norm(code))){
               $('error').textContent='Registro '+(j+1)+' inválido ou repetido. Confira os dois campos.';return;
             }
@@ -183,8 +186,8 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
       }
       return [...sections.values()];
     }
-    const pack=list=>list.map(({id,v,role,cpp,os,g,from,to,reg,members,refreshPoint})=>({
-      id,v,role,cpp,os,g,from,to,reg,refreshPoint,members:members.map(m=>m.id)
+    const pack=list=>list.map(({id,v,role,cpp,os,g,from,to,reg,members,refreshPoint,pop,vehicles})=>({
+      id,v,role,cpp,os,g,from,to,reg,refreshPoint,pop,extra:vehicles?.slice(1).map(t=>t.code),members:members.map(m=>m.id)
     }));
     function prelection(){
       modal('Preleção obrigatória',`<p class="hint">${esc(company)} · ${dateBR(day)}</p>
@@ -204,16 +207,16 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
         $('review').disabled=!brief||!list.length;
         $('review').onclick=review;
       }else{
-      $('tools').innerHTML=button('briefBtn',brief?'Preleção ✓':'Preleção *',brief?'':'yellow')+button('review','Resenha para WhatsApp','dark')+button('add','＋ Viatura','yellow');
+      $('tools').innerHTML=button('briefBtn',brief?'Preleção ✓':'Preleção *',brief?'':'yellow')+button('review','Resenha para WhatsApp','dark')+button('add','＋ Equipe','yellow');
       $('briefBtn').onclick=prelection;$('add').onclick=()=>brief?edit():prelection();
       $('review').onclick=()=>brief?review():prelection();
       }
       $('body').innerHTML=(!brief&&readOnly?'<div class="notice">Ainda não há preleção registrada para esta companhia nesta data.</div>':!brief?'<div class="notice">Registre a preleção do dia para liberar a escala e a resenha.</div>':'')+
-        '<div class="stats">'+['Viaturas','Policiais','RDA enviados','Pendentes'].map((label,i)=>`<div class="stat">${label}<strong>${[cars.length,new Set(list.flatMap(t=>t.members.map(m=>m.id))).size,cars.length-missing.length,missing.length][i]}</strong></div>`).join('')+'</div>'+
+        '<div class="stats">'+['Equipes','Policiais','RDA enviados','Pendentes'].map((label,i)=>`<div class="stat">${label}<strong>${[cars.length,new Set(list.flatMap(t=>t.members.map(m=>m.id))).size,cars.length-missing.length,missing.length][i]}</strong></div>`).join('')+'</div>'+
         tabs(['Escala do dia','Pendentes ('+missing.length+')','Histórico'])+'<div id="list"></div>';
       bindTabs(3);
       if(tab===2)return historyList();
-      $('list').innerHTML=(tab?`<div class="card"><label>Pesquisar por RE ou nome<input type="search" id="search"></label><p class="hint muted">Um RDA por viatura. O envio por qualquer integrante conta. Em caso de mais de uma escala, confira o horário e a equipe.</p></div>`:'')+'<div id="cars"></div>'+(tab||readOnly?'':button('service','＋ Serviço de dia','hint'));
+      $('list').innerHTML=(tab?`<div class="card"><label>Pesquisar por RE ou nome<input type="search" id="search"></label><p class="hint muted">Um RDA por equipe, mesmo com vários veículos. O envio por qualquer integrante conta. Em caso de mais de uma escala, confira o horário e a equipe.</p></div>`:'')+'<div id="cars"></div>'+(tab||readOnly?'':button('service','＋ Serviço de dia','hint'));
       function draw(){
         const q=tab?norm($('search').value):'';
         $('cars').innerHTML=groups((tab?missing:list).filter(t=>t.members.some(m=>norm(who(m)+m.name).includes(q)))).map(group=>`
@@ -221,10 +224,10 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
           <span class="muted">${group.flatMap(t=>t.members).length} policiais</span></div>
           ${group.map(t=>{
             const i=teams.indexOf(t);
-            return `<div class="car"><div class="unit"><div><b>${esc(t.v||t.role)}</b><div class="muted">${esc(t.v?t.role+' · '+t.reg:t.reg)}</div></div></div>
+            return `<div class="car"><div class="unit"><div><b>${esc(unitLabel(t))}</b><div class="muted">${esc(t.v?t.role+' · '+t.reg:t.reg)}</div></div></div>
             <div class="crew">${t.members.map((m,j)=>esc(who(m))+(!j&&t.v?' <span class="tag">Responsável RDA</span>':'')).join('<br>')}
             ${t.cpp?`<div class="route">${esc(t.cpp+' · '+t.address)}</div>`:''}${t.os?`<div class="route">O.S. ${esc(t.os)}</div>`:''}</div>
-            <div class="status">${!t.v?'<span class="tag">Sem RDA de viatura</span>':pending(t)?'<span class="pill pending">Pendente</span>':'<span class="pill">✓ RDA enviado</span>'}
+            <div class="status">${!t.v?'<span class="tag">Sem RDA da equipe</span>':pending(t)?'<span class="pill pending">Pendente</span>':'<span class="pill">✓ RDA enviado</span>'}
             ${readOnly?'':tab?button('contact'+i,contactPhone(t)?'WhatsApp':'Sem telefone',contactPhone(t)?'mini green':'mini'):button('edit'+i,'Editar','mini')}</div></div>`
           }).join('')}</section>`).join('')||'<p class="notice">'+(tab?'Nenhuma pendência nesta seleção.':'Nenhuma equipe nesta seleção.')+'</p>';
         teams.forEach((t,i)=>{
@@ -245,8 +248,8 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
         function draw(){
           const q=norm($('search').value);
           $('hist').innerHTML=days.map((row,i)=>{
-            const hits=row.teams.filter(t=>norm([t.v,t.g,t.role,...t.members.map(m=>who(m)+m.name)].join(' ')).includes(q));
-            return hits.length?`<div class="car"><b>${dateBR(row.day)}</b><div class="crew">${hits.map(t=>esc([t.v||t.g,clock(t),...t.members.map(who)].join(' · '))).join('<br>')}</div>${button('day'+i,'Abrir mapa','mini')}</div>`:'';
+            const hits=row.teams.filter(t=>norm([unitLabel(t),t.g,t.role,...t.members.map(m=>who(m)+m.name)].join(' ')).includes(q));
+            return hits.length?`<div class="car"><b>${dateBR(row.day)}</b><div class="crew">${hits.map(t=>esc([unitLabel(t),clock(t),...t.members.map(who)].join(' · '))).join('<br>')}</div>${button('day'+i,'Abrir mapa','mini')}</div>`:'';
           }).join('')||'<p class="hint">Nenhum registro encontrado.</p>';
           days.forEach((r,i)=>{if($('day'+i))$('day'+i).onclick=()=>{$('day').value=day=r.day;reset()}});
         }
@@ -271,7 +274,7 @@ window.createForceView = ({apiCall,esc,toast,todayIso,SCHEMA}) => {
       message(contactPhone(t)?'Mensagem ao responsável':'Sem telefone · copie a mensagem',`*Pendência de preenchimento do RDA*
 
 Olá, ${m.rank} ${m.warName||m.name}.
-Consta pendente o RDA da viatura ${t.v}, ${company}, dia ${dateBR(day)}, das ${clock(t)}.
+Consta pendente o RDA da equipe ${unitLabel(t)}, ${company}, dia ${dateBR(day)}, das ${clock(t)}.
 Por favor, confira o lançamento em https://rda-6dx.pages.dev/
 Se já enviou, desconsidere a mensagem.`,contactPhone(t));
     }
@@ -284,7 +287,7 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
         lines.push('','*'+group[0].g.toUpperCase()+'*','*'+clock(group[0])+'*');
         for(const x of group){
           lines.push('');
-          if(x.v)lines.push('*'+x.v+' - '+x.role.toUpperCase()+'*');
+          if(x.v)lines.push('*'+unitLabel(x).toUpperCase()+' - '+x.role.toUpperCase()+'*');
           if(x.cpp)lines.push(x.cpp+' · '+x.address);
           for(const o of x.members)lines.push(who(o)+(x.v?' - '+x.reg:''));
           if(x.os)lines.push('> O.S. '+x.os);
@@ -300,6 +303,11 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
       const group=x?.g||(service?'Sv Dia':$('group').selectedIndex?$('group').value:'2º Pelotão');
       const choices=(list,current)=>list.filter(t=>t.active).map(t=>`<option value="${esc(t.code)}" ${current===t.code?'selected':''}>${esc(t.code+' · '+t.info)}</option>`).join('')+
         (current&&!list.some(t=>t.active&&t.code===current)?`<option selected value="${esc(current)}">${esc(current)} · histórico</option>`:'');
+      const extras=vehicles(x).slice(1);
+      const available=catalog.fleet.filter(t=>t.active);
+      for(const old of vehicles(x))if(!available.some(t=>t.code===old.code))available.push({...old,active:true});
+      let number=1;
+      while(teams.some(t=>t.pop&&t.v==='POP '+String(number).padStart(2,'0')))number++;
       const roles=['Apoio','Revezamento','Saturação','Policiamento de Trânsito'];
       modal(x?'Editar equipe':'Adicionar equipe',`<p class="muted">${esc(company)} · ${dateBR(day)}</p>
       <form id="assignment"><div class="grid">
@@ -308,8 +316,11 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
       <label class="full">Regime<select id="reg">${options(['12x36','5x2','Dejem','Delegada','Intermediário'],x?.reg)}</select></label>
       <label>Início<input id="from" type="time" required value="${x?.from||'05:00'}"></label>
       <label>Término<input id="to" type="time" required value="${x?.to||'17:00'}"></label>
-      <label id="prefix" class="full">Viatura ou guincho<select id="v"><option value="">Selecione</option>${choices(catalog.fleet,x?.v)}</select></label>
-      <label id="func" class="full">Função da viatura<select id="role"></select></label>
+      <label id="mode" class="full">Modalidade<select id="kind"><option value="fleet">Veículos da frota</option><option value="pop" ${x?.pop?'selected':''}>POP · Patrulhamento Ostensivo a Pé</option></select></label>
+      <label id="popField" class="full">Número do POP<input id="popNumber" type="text" inputmode="numeric" maxlength="3" value="${x?.pop?x.v.slice(4):String(number).padStart(2,'0')}"></label>
+      <label id="prefix" class="full">Veículo principal<select id="v"><option value="">Selecione</option>${choices(available,x?.pop?'':x?.v)}</select></label>
+      <div class="full" id="moreVehicles"><div id="extraList"></div><label>Adicionar outro veículo à equipe<select id="another"></select></label></div>
+      <label id="func" class="full">Função da equipe<select id="role"></select></label>
       <label id="point" class="full">CPP de visibilidade<select id="cpp"><option value="">Sem CPP</option>${choices(catalog.points,x?.cpp)}</select></label>
       <div id="address" class="full previewLine"></div>
       <div class="full pick"><b>Efetivo · ${esc(company)}</b><div id="members"></div>
@@ -317,19 +328,34 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
       <label class="full">OS e operação (opcional)<input id="os" maxlength="240" value="${esc(x?.os||'')}" placeholder="XXX/XX/XX – Nome da operação"></label></div>
       <div class="row formActions">${x?button('remove','Remover equipe','plain'):''}<button class="yellow">Salvar equipe</button></div></form>`);
       let role=roles.includes(x?.role)?x.role:'',pointChanged=false;
+      function extraList(){
+        $('extraList').innerHTML=extras.map((v,i)=>`<div class="member"><strong>${esc(v.info+' '+v.code)}</strong>${button('removeV'+i,'Remover')}</div>`).join('');
+        extras.forEach((v,i)=>$('removeV'+i).onclick=()=>{extras.splice(i,1);extraList()});
+        $('another').innerHTML='<option value="">＋ Selecionar veículo</option>'+choices(available.filter(v=>v.code!==$('v').value&&!extras.some(e=>e.code===v.code)));
+      }
+      $('another').onchange=()=>{
+        const v=available.find(v=>v.code===$('another').value);
+        if(v)extras.push(v);
+        extraList();
+      };
       function adapt(){
         const service=$('g').value==='Sv Dia';
         $('other').hidden=$('g').value!=='@other';
         for(const id of ['prefix','func','point','address'])$(id).hidden=service;
+        const pop=$('kind').value==='pop';
+        $('mode').hidden=service;
+        $('popField').hidden=service||!pop;
+        $('prefix').hidden=$('moreVehicles').hidden=service||pop;
+        extraList();
         const sgt=/Sgt PM$/i.test(members[0]?.rank||'');
         const vehicle=catalog.fleet.find(t=>t.code===$('v').value);
         const tow=vehicle?vehicle.info==='Guincho':x?.tow;
-        const auto=sgt?'CGP':tow?'Guincho':'';
+        const auto=sgt?'CGP':pop?'Patrulhamento Ostensivo a Pé':tow?'Guincho':'';
         $('role').disabled=!!auto;
         $('role').innerHTML=auto?options([auto],auto):'<option value="">Selecione a função</option>'+options(roles,role);
         const point=catalog.points.find(t=>t.code===$('cpp').value);
         const address=!pointChanged&&x?.cpp?x.address:point?.info;
-        $('address').textContent=[sgt?'Sargento responsável · CGP automático':'',address||'Sem ponto de visibilidade',!catalog.fleet.length?'Peça à administração que cadastre a frota.':''].filter(Boolean).join(' — ');
+        $('address').textContent=[sgt?'Sargento responsável · CGP automático':'',address||'Sem ponto de visibilidade',!pop&&!available.length?'Peça à administração que cadastre a frota.':''].filter(Boolean).join(' — ');
       }
       function candidates(){
         const q=norm($('find').value);
@@ -347,7 +373,11 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
         });
         candidates();adapt();
       }
-      $('g').onchange=crew;$('v').onchange=adapt;
+      $('g').onchange=crew;$('kind').onchange=adapt;$('v').onchange=()=>{
+        const i=extras.findIndex(v=>v.code===$('v').value);
+        if(i>=0)extras.splice(i,1);
+        adapt();
+      };
       $('cpp').onchange=()=>{pointChanged=true;adapt()};
       $('role').onchange=()=>{role=$('role').value};
       $('find').oninput=candidates;
@@ -360,8 +390,15 @@ Se já enviou, desconsidere a mensagem.`,contactPhone(t));
         e.preventDefault();
         const team=Object.fromEntries(['g','reg','from','to','os','v','cpp','role'].map(id=>[id,$(id).value.trim()]));
         if(team.g==='@other')team.g=$('custom').value.trim();
+        if(team.g!=='Sv Dia'&&$('kind').value==='pop'){
+          const n=$('popNumber').value.trim();
+          if(!/^\d{1,3}$/.test(n)||!Number(n)){
+            $('error').textContent='Use um número de POP entre 1 e 999.';$('popNumber').focus();return;
+          }
+          team.pop=true;team.v='POP '+String(Number(n)).padStart(2,'0');
+        }else team.vehicles=[{code:team.v},...extras];
         if(!team.g||team.g==='Todos os pelotões'||team.g==='@other'||!members.length||(team.g!=='Sv Dia'&&(!team.v||!team.role))){
-          $('error').textContent='Confira a equipe, a viatura, a função e o efetivo.';dlg.scrollTop=dlg.scrollHeight;return;
+          $('error').textContent='Confira a equipe, o veículo, a função e o efetivo.';dlg.scrollTop=dlg.scrollHeight;return;
         }
         team.id=x?.id;team.members=members;team.refreshPoint=pointChanged;
         const list=teams.slice();list[x?teams.indexOf(x):list.length]=team;

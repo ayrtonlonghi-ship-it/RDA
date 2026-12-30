@@ -16,7 +16,7 @@ function cleanCatalog(raw){
       const code=forceText(entry?.code,24).toUpperCase(), info=forceText(entry?.info,200);
       const key=code.replace(/[^A-Z0-9]/g,'');
       if(!key||seen.has(key)||typeof entry.active!=='boolean'||(type==='fleet'?
-        !['Guincho','Viatura'].includes(info):!/^CPP (?:0[1-9]|[1-9]\d{1,4})$/.test(code)))
+        !['Guincho','Viatura','Moto','Base móvel'].includes(info):!/^CPP (?:0[1-9]|[1-9]\d{1,4})$/.test(code)))
         throw new ApiFault('Confira prefixos, tipos e números de CPP. Não repita códigos.');
       seen.add(key);
       return {code,info,active:entry.active};
@@ -50,6 +50,14 @@ function forceOverlap(x,y){
   const [a,b]=forceRange(x),[c,d]=forceRange(y);
   return a<d&&c<b;
 }
+function forceVehicles(t){
+  if(!t?.v||t.pop)return [];
+  return t.vehicles||[{code:t.v,info:t.tow?'Guincho':'Viatura'}];
+}
+function sameResource(a,b){
+  if(a.pop||b.pop)return Boolean(a.pop&&b.pop&&a.v===b.v);
+  return forceVehicles(a).some(x=>forceVehicles(b).some(y=>x.code===y.code));
+}
 function cleanForceDay(p,roster,catalog,old){
   const brief=typeof p.brief==='string'?p.brief.trim():'';
   if(!brief||brief.length>4000)throw new ApiFault('Preencha a preleção do dia com até 4.000 caracteres.');
@@ -70,22 +78,35 @@ function cleanForceDay(p,roster,catalog,old){
     });
     x.v='';x.role='Serviço de Dia';x.cpp='';x.address='';
     if(x.g!=='Sv Dia'){
-      const vehicle=catalog.fleet.find(t=>t.code===item.v&&t.active);
-      if(!vehicle&&(!prior?.v||prior.v!==item.v))throw new ApiFault('Selecione uma viatura ativa da companhia.');
-      x.v=item.v;
-      x.tow=vehicle?vehicle.info==='Guincho':prior.tow;
-      if(/Sgt PM$/i.test(x.members[0].rank))x.role='CGP';
-      else if(x.tow)x.role='Guincho';
-      else if(forceRoles.includes(item.role))x.role=item.role;
-      else throw new ApiFault('Selecione a função da viatura.');
+      if(item.pop===true){
+        if(!/^POP (?:0[1-9]|[1-9]\d{1,2})$/.test(forceText(item.v,7)))
+          throw new ApiFault('Informe o número do POP de 1 a 999.');
+        x.v=item.v;x.pop=true;
+        x.role=/Sgt PM$/i.test(x.members[0].rank)?'CGP':'Patrulhamento Ostensivo a Pé';
+      }else{
+        const extra=item.extra??[];
+        if(!Array.isArray(extra)||extra.length>149)throw new ApiFault('Confira os veículos da equipe.');
+        const codes=[item.v,...extra];
+        if(new Set(codes).size!==codes.length)throw new ApiFault('Não repita veículos na equipe.');
+        x.vehicles=codes.map(code=>{
+          const vehicle=catalog.fleet.find(t=>t.code===code&&t.active)||forceVehicles(prior).find(t=>t.code===code);
+          if(!vehicle)throw new ApiFault('Selecione um veículo ativo da companhia.');
+          return {code:vehicle.code,info:vehicle.info};
+        });
+        x.v=item.v;x.tow=x.vehicles[0].info==='Guincho';
+        if(/Sgt PM$/i.test(x.members[0].rank))x.role='CGP';
+        else if(x.tow)x.role='Guincho';
+        else if(forceRoles.includes(item.role))x.role=item.role;
+        else throw new ApiFault('Selecione a função da equipe.');
+      }
       if(item.cpp){
         const point=catalog.points.find(t=>t.code===item.cpp&&t.active);
         if(!point&&item.cpp!==prior?.cpp)throw new ApiFault('Selecione um CPP ativo da companhia.');
         x.cpp=item.cpp;x.address=prior?.cpp===item.cpp&&!item.refreshPoint?prior.address:point?.info||prior.address;
       }
     }
-    if(teams.some(t=>forceOverlap(t,x)&&((x.v&&t.v===x.v)||t.members.some(m=>item.members.includes(m.id)))))
-      throw new ApiFault('Conflito de horário para a viatura ou um dos policiais.');
+    if(teams.some(t=>forceOverlap(t,x)&&(sameResource(t,x)||t.members.some(m=>item.members.includes(m.id)))))
+      throw new ApiFault('Conflito de horário para o veículo, POP ou policial.');
     teams.push(x);
   }
   return {brief,teams};
@@ -117,7 +138,7 @@ async function forceAction(db,p,user){
     if(p.save)return forceWrite(db,user,company,forceCatalogKey,cleanCatalog(p.save),p.version);
     return ok(await forceRead(db,company,forceCatalogKey));
   }
-  if(user.isOwner && p.action==='forceSave')throw new ApiFault('Proprietários têm acesso somente para consulta ao Mapa Força.',403);
+  if(user.isOwner && !user.isPrimaryOwner && p.action==='forceSave')throw new ApiFault('Proprietários têm acesso somente para consulta ao Mapa Força.',403);
   if(!validDate(day))throw new ApiFault('Data de serviço inválida.');
   if(p.action==='forceHistory'){
     const mo=day.slice(0,7);
@@ -131,7 +152,7 @@ async function forceAction(db,p,user){
     .bind(company,day,day,company,forceCatalogKey).first();
   const stamp=[rev.v,rev.r,rev.c].join('.');
   if(p.action==='forceDay'&&stamp===p.stamp)return ok({same:true});
-  if(user.isOwner){
+  if(user.isOwner&&!user.isPrimaryOwner){
     const current=await forceRead(db,company,day);
     return ok({...current,stamp,sent:await forceStatus(db,company,day,current.data.teams)});
   }
@@ -145,7 +166,7 @@ async function forceAction(db,p,user){
       const other=JSON.parse(row.data);
       const before=row.day<day?other.teams:data.teams, after=row.day<day?data.teams:other.teams;
       for(const night of before.filter(t=>t.to<t.from)){
-        if(after.some(t=>t.from<night.to&&((night.v&&t.v===night.v)||night.members.some(m=>t.members.some(o=>o.id===m.id)))))
+        if(after.some(t=>t.from<night.to&&(sameResource(t,night)||night.members.some(m=>t.members.some(o=>o.id===m.id)))))
           throw new ApiFault('Conflito com serviço que atravessa a meia-noite. Confira os horários do dia '+row.day+'.');
       }
     }
