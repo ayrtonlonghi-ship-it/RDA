@@ -154,6 +154,11 @@ async function storeLaunch(db,p,user) {
         throw new ApiFault('Selecione a equipe da nova atividade.');
       }
       checkInternal(launch,user,reclassified ? null : previous);
+      if(!prior.public_key){
+        if(user.role!==ADMIN)await validateAssignment(db,user.id,launch,raw,previous);
+        else if(previous.assignmentId && previous.vehicle===launch.vehicle && previous.date===launch.date && previous.company===launch.company)
+          launch.assignmentId=previous.assignmentId;
+      }
       if (reclassified) {
         const allowed = schema.indicadoresEditaveis(launch.operation,launch.team);
         launch.values = Object.fromEntries(Object.entries(launch.values).filter(([id])=>allowed.has(id)));
@@ -182,6 +187,7 @@ async function storeLaunch(db,p,user) {
   const requestKey = p.requestKey;
   if (user) {
     checkInternal(launch,user);
+    await validateAssignment(db,user.id,launch,raw);
     if (typeof requestKey !== 'string' || !UUID.test(requestKey)) throw new ApiFault('Identificador de envio inválido.');
     for (const key of ['re','idEscala','nome','atividade','pelotao']) delete launch[key];
   }
@@ -238,6 +244,7 @@ async function storeService(db,p,user) {
       typeof p.requestKey !== 'string' || !UUID.test(p.requestKey) ||
       !Array.isArray(p.orders) || !p.orders.length) throw new ApiFault('Confira o serviço e as ordens informadas.');
   checkInternal(base,user);
+  await validateAssignment(db,user.id,base,p.registro);
   for (const key of ['re','idEscala','nome','atividade','pelotao']) delete base[key];
   base.osNumber = '';
   const operation = 'OS - Ordens de Serviço';
@@ -249,6 +256,7 @@ async function storeService(db,p,user) {
     const item = cleanLaunch({company,date,shift,vehicle,team,operation,area:order?.area,
       startTime:order?.startTime,endTime:order?.endTime,osNumber:order?.osNumber,values:order?.values});
     checkInternal(item,user);
+    item.assignmentId=base.assignmentId;
     if (seen.has(item.osNumber)) throw new ApiFault('OS repetida. Agrupe os resultados da mesma ordem.');
     if (Object.keys(item.values).some(id=>!allowed.has(id))) throw new ApiFault('Indicador incompatível com a OS.');
     seen.add(item.osNumber);

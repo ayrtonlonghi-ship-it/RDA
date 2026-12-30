@@ -14,7 +14,7 @@ const admin = {id:randomUUID(),re:'900999-0',password:secret()};
 const volunteer = {re:'900998-0',password:secret()};
 const month = '2026-02';
 const date = month+'-18';
-const base = {company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',area:'Área fictícia',values:{r51:2,r111:0.25},
+const base = {vehicle:'GH-99',company:'2ª Cia',date,shift:'Matutino',team:'ADM',operation:'RDA',area:'Área fictícia',values:{r51:2,r111:0.25},
   notes:'=Fórmula de teste',bo:[{nature:'L12',vehicle:'T-FICTÍCIA',ticket:'00013',station:'DP FICTÍCIO',bopc:'BO FICTÍCIO'}]};
 
 test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha de auditoria', async t => {
@@ -144,8 +144,26 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   assert.equal(map.data.teams[0].address,'Via fictícia');
   assert.equal(map.data.teams[0].role,'Guincho');
   assert.equal((await b('forceDay',{...force,stamp:map.stamp})).same,true);
+  const mine=await b('myAssignments',force);
+  assert.deepEqual(mine.choices,[{id:map.data.teams[0].id,vehicle:'GH-99',from:'19:00',to:'07:00'}]);
+  assert.deepEqual((await b('myAssignments',other)).choices,[]);
+  await b('submitLaunch',{registro:{...base,vehicle:'T-99999',date:force.day},requestKey:randomUUID()},409);
+  await b('submitLaunch',{registro:{...base,vehicle:'',date:force.day},requestKey:randomUUID()},409);
+  await b('submitLaunch',{registro:{...base,date:force.day,assignmentId:randomUUID()},requestKey:randomUUID()},409);
+  await b('submitLaunch',{registro:{...base,date:force.day,company:other.company},requestKey:randomUUID()},409);
+  for(const operation of ['DEJEM','DELEGADA','MECS']){
+    const vehicle=operation==='MECS'?'GH-99':'T-12345';
+    const registro={...base,team:'',date:force.day,vehicle,operation,location:'Teste',startTime:'01:00',endTime:'02:00'};
+    const {launch:extra}=await b('submitLaunch',{registro,requestKey:randomUUID()});
+    assert.equal(extra.vehicle,vehicle);
+    assert.deepEqual((await b('forceDay',force)).sent,[]);
+    await db.prepare('DELETE FROM launches WHERE id=?').bind(extra.id).run();
+  }
   const stored=(await b('submitLaunch',{registro:{...base,date:force.day,startTime:'19:00',endTime:'07:00'},requestKey:randomUUID()})).launch;
   assert.deepEqual((await b('forceDay',{...force,stamp:map.stamp})).sent,[map.data.teams[0].id]);
+  await db.prepare("UPDATE launches SET data=json_set(data,'$.vehicle','T-99999') WHERE id=?").bind(stored.id).run();
+  assert.deepEqual((await b('forceDay',force)).sent,[]);
+  await db.prepare("UPDATE launches SET data=json_set(data,'$.vehicle','GH-99') WHERE id=?").bind(stored.id).run();
   await db.prepare('UPDATE launches SET deleted=1 WHERE id=?').bind(stored.id).run();
   assert.deepEqual((await b('forceDay',force)).sent,[]);
   await db.prepare("UPDATE launches SET deleted=0,data=json_set(data,'$.operation','DEJEM') WHERE id=?").bind(stored.id).run();
@@ -156,6 +174,11 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await db.prepare("UPDATE officers SET rank='Cb PM' WHERE re=?").bind(volunteer.re).run();
   await db.prepare('DELETE FROM launches WHERE id=?').bind(stored.id).run();
   const requestKey = randomUUID();
+  async function seedMap(company,day){
+    const team={id:randomUUID(),v:'GH-99',members:[{id:admin.id},{id}],from:'05:00',to:'17:00'};
+    await db.prepare('INSERT INTO force_maps VALUES(?,?,1,?,?,?)').bind(company,day,JSON.stringify({teams:[team]}),admin.id,'now').run();
+  }
+  await seedMap(base.company,date);
   await b('submitLaunch',{registro:{...base,area:'   '},requestKey:randomUUID()},400);
   await b('submitLaunch',{registro:{...base,bo:[{nature:'  '}]},requestKey:randomUUID()},400);
   const {launch} = await b('submitLaunch',{registro:base,requestKey});
@@ -224,6 +247,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
 
   const daily = await a('exportDayXlsx',{date,company:'2ª Cia'});
   assert.ok((await a('listCompanies')).companies.some(unit=>unit.nome==='EM'));
+  await seedMap('EM',date);
   const em = await a('submitLaunch',{registro:{...base,company:'EM',values:{r51:7}},requestKey:randomUUID()});
   await a('submitLaunch',{registro:{...base,company:'EM',operation:'MECS',location:'Local fictício EM',area:'Área fictícia',
     startTime:'08:00',endTime:'12:00',values:{r51:9,op_quantidade:1}},requestKey:randomUUID()});
@@ -333,6 +357,8 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await employee('login',{re:volunteer.re,password:temporary});
   const lastPassword = secret();
   await employee('changePassword',{currentPassword:temporary,newPassword:lastPassword});
+  await seedMap('1ª Cia',date);
+  await seedMap('3ª Cia',date);
   const coverage = await employee('submitLaunch',{registro:{...base,company:'1ª Cia',bo:[{nature:'A'},{nature:'B'}],values:{r8:9}},requestKey:randomUUID()});
   assert.equal(coverage.launch.values.r8,2);
   assert.equal(coverage.launch.company,'1ª Cia');
@@ -375,6 +401,7 @@ test('D1 local, cadastro, autenticação, lançamentos, exportações e trilha d
   await a('listServiceOrders',range,403);
   await db.prepare("UPDATE officers SET is_owner=1 WHERE id=?").bind(admin.id).run();
   await a('listServiceOrders',{start:range.end,end:range.start},400);
+  await seedMap(base.company,range.start);
   const serviceOrder = {...base,date:range.start,operation:'OS - Ordens de Serviço',osNumber:'615/03/26',
     area:'Área fictícia',startTime:'08:00',endTime:'10:00',values:{r61:12}};
   for (const osNumber of ['SEM NÚMERO','680/03','680/03/26 - NATAL','1BPTRAN-680/03/26','21787658']) {

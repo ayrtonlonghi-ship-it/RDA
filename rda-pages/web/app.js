@@ -409,7 +409,7 @@
     if (viewName === "mapa" && !force.allowed(state.user)) return;
     if (viewName !== state.view) force.clear();
     state.view = viewName;
-    if (viewName === "novo-lancamento") currentStep = "service";
+    if (viewName === "novo-lancamento") currentStep = state.editingLaunch?"service":"activity";
     // 1) troca a tela PRIMEIRO — o clique nunca "morre" por erro de renderização
     document.querySelectorAll(".view-panel").forEach(el => {
       el.classList.toggle("hidden", el.id !== `view-${viewName}`);
@@ -901,6 +901,9 @@
     $("nlTitle").textContent = "Novo lançamento";
     $("nlSub").textContent = "Informe apenas os resultados deste serviço.";
     $("btnCancelEdit").classList.add("hidden");
+    $("assignment").classList.add("hidden");$("fVehicle").classList.remove("hidden");
+    picked="";mapSeq++;mapKey="";assigned=null;
+    drawActivities();
     $("fOperation").disabled = false;
     $("fVehicle").required = true;
     $("vehicleStar").hidden = false;
@@ -947,6 +950,7 @@
     $("fVehicle").required = Boolean(launch.vehicle);
     $("vehicleStar").hidden = !$("fVehicle").required;
     $("fVehicle").value = launch.vehicle || "";
+    mapKey="";mapSeq++;
     $("fOperation").value = launch.operation || "RDA";
     $("fOperation").disabled = !isAdmin();
     $("fShift").value = launch.shift || "";
@@ -1250,16 +1254,91 @@
   }
 
   // A etapa de OS pertence apenas ao RDA novo. Na edição, cada OS já é um registro próprio.
-  const stepNames = {service:"Serviço", results:"Resultados", orders:"OS", reports:"BOs", review:"Revisão"};
+  let picked="", mapSeq=0, assigned=null, choices=[], mapKey="";
+  function drawActivities(){
+    const titles={"Event. Esportivos-Futebol, etc":"Eventos esportivos e futebol","OS - Ordens de Serviço":"OS · Ordens de Serviço","PP - PRODUTOS PERIGOSOS":"PP · Produtos perigosos"};
+    const priority=["DEJEM","DELEGADA","OS - Ordens de Serviço"];
+    const list=SCHEMA.ACTIVITY_ORDER.filter(o=>o!=="RDA").sort((a,b)=>(priority.includes(a)?priority.indexOf(a):3)-(priority.includes(b)?priority.indexOf(b):3));
+    const radio=o=>'<input name="activityChoice" type="radio" value="'+esc(o)+'">';
+    $("activities").innerHTML='<label class="pick mainPick"><span><strong>Atividade principal</strong>RDA · Relatório Diário de Atividades<small>Resultados do serviço regular. Você também poderá informar as ordens de serviço nesta opção.</small></span>'+radio("RDA")+'</label><strong>Atividades complementares</strong><div class="options">'+list.map(o=>'<label class="pick">'+esc(titles[o]||o)+radio(o)+'</label>').join("")+'</div>';
+  }
+  const manualVehicle=()=>["DEJEM","DELEGADA"].includes($("fOperation").value);
+  const assignmentKey=()=>JSON.stringify([state.user?.id,$("fDate").value,$("fCompany").value,$("fOperation").value,state.editingLaunch?.id]);
+  function mapMessage(text,style=""){
+    $("mapInfo").className=style;
+    $("assignmentInfo").textContent=text;
+  }
+  function chooseAssignment(index){
+    const c=assigned=choices[index]||null;
+    $("fVehicle").value=c?.vehicle||"";
+    if(!c){
+      $("fShift").value="";
+      mapMessage(choices.length?"Escolha a escala correspondente ao serviço.":"Escala não localizada. Confira a data e a companhia ou procure o sargento antes de continuar.","wait");
+      return;
+    }
+    const h=Number(c.from.slice(0,2));
+    $("fShift").value=h<5||h>=18?"Noturno":h<12?"Matutino":"Vespertino";
+    if($("fOperation").value==="RDA"&&!state.editingLaunch){
+      $("fStartTime").value=c.from;
+      $("fEndTime").value=c.to;
+    }
+    mapMessage("Mapa Força · "+c.vehicle+" · "+c.from+" às "+c.to+". Confira o turno e os horários.","ready");
+    renderLaunchWarnings();
+  }
+  async function refreshAssignment(){
+    const seq=++mapSeq, key=mapKey=assignmentKey();
+    const previous=state.editingLaunch,manual=manualVehicle(),company=$("fCompany").value,day=$("fDate").value;
+    const historical=previous&&!previous.assignmentId&&previous.company===company&&previous.date===day;
+    const editable=previous&&(isAdmin()||historical);
+    assigned=null;choices=[];
+    $("assignment").classList.add("hidden");
+    $("fVehicle").classList.remove("hidden");
+    $("fVehicle").readOnly=!manual&&!editable;
+    $("reloadMap").hidden=!!(manual||editable);
+    if(editable||manual){
+      if(previous&&!isAdmin()&&historical&&!manual){
+        $("fVehicle").readOnly=true;
+        $("fVehicle").value=previous.vehicle||"";
+      }
+      mapMessage(manual?"Informe a viatura utilizada. Este lançamento não baixa a pendência do RDA regular.":"Confira os dados do lançamento original.");
+      return;
+    }
+    $("fVehicle").value="";
+    if(!day||!company)return mapMessage("Informe a companhia e a data.","wait");
+    mapMessage("Consultando sua escala…");
+    try{
+      const result=await apiCall("myAssignments",{company,day});
+      if(seq!==mapSeq||key!==assignmentKey())return;
+      choices=result.choices;
+      if(choices.length>1){
+        $("assignment").innerHTML='<option value="">Selecione a escala</option>'+choices.map((c,i)=>'<option value="'+i+'">'+esc(c.vehicle+" · "+c.from+" às "+c.to)+'</option>').join("");
+        $("assignment").classList.remove("hidden");
+        $("fVehicle").classList.add("hidden");
+      }
+      const existing=choices.findIndex(c=>c.id===previous?.assignmentId&&c.vehicle===previous?.vehicle);
+      const index=choices.length===1?0:existing;
+      if(choices.length>1)$("assignment").value=index<0?"":String(index);
+      const shift=$("fShift").value;
+      chooseAssignment(index);
+      if(existing>=0&&shift)$("fShift").value=shift;
+    }catch(err){if(seq===mapSeq)mapMessage(err.message+" Tente atualizar a escala.","wait")}
+  }
+  const stepNames = {activity:"Atividade",service:"Serviço", results:"Resultados", orders:"OS", reports:"BOs", review:"Revisão"};
   let currentStep = "service";
 
   function launchSteps() {
-    return Object.keys(stepNames).filter(key => key !== "orders" || canCombine());
+    return Object.keys(stepNames).filter(key => key==="activity" ? !state.editingLaunch : key !== "orders" || canCombine());
   }
 
   function renderSteps() {
     const steps = launchSteps();
     if (!steps.includes(currentStep)) currentStep = "service";
+    $("fOperation").parentElement.classList.toggle("hidden",!state.editingLaunch);
+    $("chosenActivity").textContent=$("fOperation").value;
+    $("chosenActivity").hidden=!!state.editingLaunch;
+    $("btnClearDraft").style.display=$("clearMobile").style.display=currentStep==="activity"?"none":"";
+    $("stepNext").disabled=currentStep==="activity"&&!picked;
+    if(currentStep==="service"&&mapKey!==assignmentKey())refreshAssignment();
     const index = steps.indexOf(currentStep);
     $("tracks").innerHTML = steps.map((key,i) =>
       `<button type="button" data-goto="${key}" aria-current="${i===index?"step":"false"}" class="${i<index?"passed":""}">
@@ -1311,11 +1390,14 @@
   function checkStep(key) {
     const card = $("launchForm").querySelector(`[data-stage="${key}"]`);
     const op = $("fOperation").value;
+    if(key==="activity")return !!picked||stepError(key,$("activities").querySelector("input"),"Escolha a atividade.");
     if (key === "service") {
       const fail = (id,msg) => stepError(key,$(id),msg);
       if (!$("fCompany").value) return fail("fCompany","Selecione a companhia.");
       if (!$("fDate").value) return fail("fDate","Informe a data de início do serviço.");
       if (!isAdmin() && $("fDate").value > todayIso()) return fail("fDate","Somente administradores podem lançar datas futuras.");
+      if(!manualVehicle()&&(!state.editingLaunch||(!isAdmin()&&(state.editingLaunch.assignmentId||state.editingLaunch.date!==$("fDate").value||state.editingLaunch.company!==$("fCompany").value)))&&(!assigned||mapKey!==assignmentKey()))
+        return fail(choices.length>1?"assignment":"reloadMap","Confira sua escala no Mapa Força antes de continuar.");
       if ($("fVehicle").required && !$("fVehicle").value.trim()) return fail("fVehicle","Informe a viatura ou a identificação do POP.");
       if (!SCHEMA.TURNOS.includes($("fShift").value)) return fail("fShift","Selecione o turno do serviço.");
       if (!$("fArea").value.trim()) return fail("fArea","Informe o batalhão de área / CPA.");
@@ -1374,6 +1456,21 @@
   }
 
   function bindSteps() {
+    $("reloadMap").onclick=refreshAssignment;
+    $("fDate").addEventListener("change",refreshAssignment);
+    $("assignment").onchange=()=>{chooseAssignment($("assignment").value);saveDraft()};
+    $("activities").onchange=e=>{
+      const op=e.target.value;
+      if(picked===op)return;
+      if(picked)saveDraft();
+      mapSeq++;assigned=null;mapKey="";
+      picked=op;
+      $("fOperation").value=op;
+      $("fDate").value=todayIso();
+      $("fCompany").value=state.user.companhia||"2ª Cia";
+      for(const id of ["fVehicle","fShift","fStartTime","fEndTime","fLocation","fArea","fOsNumber","fNotes","metricSearch"])$(id).value="";
+      $("fOperation").onchange();
+    };
     $("stepBack").onclick = () => {
       const steps = launchSteps();
       goStep(steps[steps.indexOf(currentStep)-1]);
@@ -1384,6 +1481,8 @@
       const button = event.target.closest("[data-goto]");
       if (!button) return;
       const key = button.dataset.goto;
+      if(!state.editingLaunch&&key!=="activity"&&!checkStep("activity"))return;
+      if(!state.editingLaunch&&!["activity","service"].includes(key)&&!checkStep("service"))return;
       if (key !== "review" || checkAllSteps()) goStep(key);
     });
     $("launchForm").addEventListener("input", () => { $("stepErr").textContent = ""; });
@@ -2298,6 +2397,7 @@
     // Formulário de lançamento
     if ($("fCompany")) {
       $("fCompany").onchange = () => {
+        refreshAssignment();
         applyTeamShiftRules();
         renderLaunchFormView();
         saveDraft();
@@ -2398,6 +2498,7 @@
       serviceOrders = [];
       state.requestKey = null;
       clearDraftForCurrentOp();
+      if(!state.editingLaunch&&!picked)return startNewLaunch();
       $("metricSearch").value = "";
       currentStep = "service";
       renderLaunchFormView();
@@ -2445,6 +2546,7 @@
           version: state.editingLaunch ? (state.editingLaunch.version + 1) : 1,
           date: $("fDate").value,
           team,
+          assignmentId:assigned?.id,
           vehicle: $("fVehicle").value.trim().toUpperCase(),
           company,
           shift: $("fShift").value,

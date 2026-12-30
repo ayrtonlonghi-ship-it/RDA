@@ -121,20 +121,52 @@ function cleanForceDay(p,roster,catalog,old){
   return {brief,teams};
 }
 // A single RDA can settle only one crew. Ambiguous shifts stay pending.
+function matchesServiceHours(team,start,end){
+  if(forceOverlap(team,{from:start,to:end}))return true;
+  // A separate operation may start after midnight during an overnight service.
+  return team.to<team.from&&start<team.to&&end>start;
+}
+// Return only the signed-in officer's resources. No names, contacts or other teams.
+async function myAssignments(db,id,company,day){
+  if(!companies.includes(company)||!validDate(day))throw new ApiFault('Confira a companhia e a data.');
+  const {data}=await forceRead(db,company,day);
+  return data.teams.filter(t=>t.members.some(m=>m.id===id)).flatMap(t=>{
+    const codes=t.pop?[t.v]:t.g==='Sv Dia'?['SERVIÇO DE DIA']:forceVehicles(t).map(v=>v.code);
+    return codes.map(vehicle=>({id:t.id,vehicle,from:t.from,to:t.to}));
+  });
+}
+async function validateAssignment(db,id,launch,raw,previous){
+  if(['DEJEM','DELEGADA'].includes(launch.operation)){
+    if(!launch.vehicle)throw new ApiFault('Informe a viatura do serviço.');
+    return;
+  }
+  if(previous&&!previous.assignmentId&&previous.company===launch.company&&previous.date===launch.date&&
+      previous.vehicle===launch.vehicle&&previous.operation===launch.operation)return;
+  const choices=await myAssignments(db,id,launch.company,launch.date);
+  const matches=choices.filter(c=>c.vehicle===launch.vehicle&&(!raw.assignmentId||c.id===raw.assignmentId));
+  if(matches.length!==1)throw new ApiFault('Escala ou viatura divergente. Volte a Serviço e atualize o Mapa Força.',409);
+  const team=matches[0];
+  if(launch.startTime&&launch.endTime&&launch.startTime!==launch.endTime&&
+     !matchesServiceHours(team,launch.startTime,launch.endTime))
+    throw new ApiFault('O horário informado está fora da escala selecionada.');
+  launch.assignmentId=team.id;
+}
+
 async function forceStatus(db,company,day,teams){
   const sent=new Set();
   if(!teams.length)return [];
-  const {results}=await db.prepare(`SELECT officer_id AS officer,json_extract(data,'$.team') AS team,json_extract(data,'$.vehicle') AS vehicle,
+  const {results}=await db.prepare(`SELECT officer_id AS officer,json_extract(data,'$.team') AS team,json_extract(data,'$.vehicle') AS vehicle,json_extract(data,'$.assignmentId') AS assignment,
     json_extract(data,'$.startTime') AS start,json_extract(data,'$.endTime') AS finish
     FROM launches WHERE company=? AND deleted=0 AND day=? AND public_key IS NULL
     AND json_extract(data,'$.operation')='RDA'`).bind(company,day).all();
   for(const r of results){
     if(!r.officer||publicTeamActivity(r.team))continue;
     let matches=teams.filter(t=>t.v&&t.members.some(m=>m.id===r.officer));
-    if(r.start&&r.finish&&r.start!==r.finish)matches=matches.filter(t=>forceOverlap(t,{from:r.start,to:r.finish}));
-    if(matches.length>1&&r.vehicle){
+    if(r.start&&r.finish&&r.start!==r.finish)matches=matches.filter(t=>matchesServiceHours(t,r.start,r.finish));
+    if(r.assignment)matches=matches.filter(t=>t.id===r.assignment);
+    if(r.vehicle){
       const key=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
-      matches=matches.filter(t=>[t.v,...forceVehicles(t).map(v=>v.code)].some(v=>key(v)===key(r.vehicle)));
+      matches=matches.filter(t=>[t.v,...forceVehicles(t).map(v=>v.code)].some(v=>r.assignment?v===r.vehicle:key(v)===key(r.vehicle)));
     }
     if(matches.length>1&&r.team)matches=matches.filter(t=>t.g===r.team);
     if(matches.length===1)sent.add(matches[0].id);

@@ -114,7 +114,7 @@ try {
         const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
         const saved = await page.request.post(origin+'/api',{headers:{Origin:origin},data:{
           action:'submitLaunch',requestKey:randomUUID(),
-          registro:{company:'EM',date,operation:'RDA',area:'Área fictícia',team:'ADM',shift:'Matutino',values:{r51:1}}
+          registro:{company:'EM',date,operation:'DEJEM',vehicle:'T-TESTE',area:'Área fictícia',team:'ADM',shift:'Matutino',values:{r51:1}}
         }});
         assert.equal(saved.status(),200);
         const {launch} = await saved.json();
@@ -168,6 +168,13 @@ try {
           await firstLogin.locator('#cpConfirm').fill(personal);
           await firstLogin.getByRole('button',{name:'Salvar nova senha'}).click();
           await firstLogin.locator('#changePassModal').waitFor({state:'hidden'});
+          assert.equal(await firstLogin.locator('#activities input').count(),15);
+          await firstLogin.locator('#activities input[value=RDA]').check();
+          await firstLogin.locator('#stepNext').click();
+          await firstLogin.getByText(/Escala não localizada/).waitFor();
+          assert.equal(await firstLogin.locator('#fVehicle').isEditable(),false);
+          await firstLogin.route('**/api',route=>route.request().postDataJSON()?.action==='myAssignments'
+            ? route.fulfill({json:{ok:true,choices:[{id:randomUUID(),vehicle:'T-01234',from:'06:00',to:'18:00'}]}}) : route.continue());
           const company = firstLogin.locator('#fCompany');
           assert.equal(await company.inputValue(),'2ª Cia');
           assert.equal(await firstLogin.locator('#fVehicle').inputValue(),'');
@@ -175,9 +182,9 @@ try {
           assert.equal(await firstLogin.locator('#fArea').inputValue(),'');
           assert.equal(await firstLogin.locator('#fArea').evaluate(el=>el.validity.valueMissing),true);
           await firstLogin.locator('#fArea').fill('Área fictícia');
-          await firstLogin.locator('#fVehicle').fill('T-01234');
+          await firstLogin.locator('#mapInfo.ready').waitFor();
           await firstLogin.locator('#fShift').selectOption('Matutino');
-          assert.equal(await firstLogin.locator('#tracks button').count(),5);
+          assert.equal(await firstLogin.locator('#tracks button').count(),6);
           const nextStep = () => firstLogin.locator('#stepNext').click();
           await nextStep();
           await firstLogin.locator('#metricSearch').fill('Pessoas abordadas');
@@ -201,6 +208,17 @@ try {
           await firstLogin.locator('#tracks [data-goto="review"]').click();
           assert.equal(await total.innerText(),'20');
           await firstLogin.locator('#checkBody').waitFor();
+          await firstLogin.locator('#tracks [data-goto=activity]').click();
+          await firstLogin.locator('#activities input[value=DEJEM]').check();
+          await nextStep();
+          await company.selectOption('4ª Cia');
+          await firstLogin.locator('#fVehicle').fill('T-TESTE');
+          await firstLogin.locator('#fArea').fill('Área fictícia');
+          await firstLogin.locator('#fShift').selectOption('Matutino');
+          await nextStep();
+          await firstLogin.locator('#metricSearch').fill('Pessoas abordadas');
+          await firstLogin.locator('[data-metric-id="r61"]').fill('20');
+          await nextStep();await nextStep();
           const submitted = firstLogin.waitForResponse(res => res.request().postData()?.includes('"submitLaunch"') && res.ok());
           firstLogin.once('dialog',dialog=>dialog.accept());
           await firstLogin.locator('#btnSubmitLaunch').click();
@@ -229,6 +247,13 @@ try {
       await page.locator('#officerModal [data-close-modal]').click();
       if (width === 390 && !await page.locator('[data-view="novo-lancamento"]').isVisible()) await page.locator('#mobileMenuBtn').click();
       await page.locator('[data-view="novo-lancamento"]').click();
+      await page.route('**/api', route=>route.request().postDataJSON()?.action==='myAssignments'
+        ? route.fulfill({json:{ok:true,choices:[{id:randomUUID(),vehicle:'T-TESTE',from:'06:00',to:'18:00'}]}}) : route.continue());
+      await page.locator('#activities input[value=RDA]').check();
+      await page.locator('#stepNext').click();
+      await page.locator('#mapInfo.ready').waitFor();
+      await page.locator('#fArea').fill('Área fictícia');
+      await page.locator('#fEndTime').fill('');
       await page.locator('#fStartTime').fill('22:00');
       await page.locator('#formLaunchWarnings').getByText(/Só um dos dois campos/).waitFor();
       await page.locator('#fEndTime').fill('22:00');

@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RDA | 1º BPTran</title>
-  <link rel="stylesheet" href="styles.css?v=d1-14" />
+  <link rel="stylesheet" href="styles.css?v=d1-15" />
   <link rel="stylesheet" href="orders.css?v=1" />
 </head>
 <body>
@@ -671,15 +671,20 @@
 
           <form id="launchForm" novalidate>
             <nav id="tracks" aria-label="Etapas do lançamento"></nav>
-            <!-- 01 DADOS DO SERVIÇO -->
+            <div class="card" data-stage="activity" hidden>
+              <div class="step-header"><div class="step-title-wrap"><span class="step-num">01</span><h3>Qual atividade você vai lançar?</h3></div></div>
+              <p class="page-sub">Escolha uma opção para continuar.</p>
+              <div id="activities" role="radiogroup" aria-label="Tipo de atividade"></div>
+            </div>
             <div class="card" data-stage="service">
               <div class="step-header">
                 <div class="step-title-wrap">
                   <span class="step-num">01</span>
-                  <h3>Dados do serviço</h3>
+                  <h3>Dados do serviço <span id="chosenActivity"></span></h3>
                 </div>
               </div>
               <p class="page-sub" style="margin-bottom:14px;">Informe a data em que o serviço começou, mesmo quando terminou no dia seguinte.</p>
+              <div id="mapInfo"><span id="assignmentInfo" role="status"></span> <button type="button" id="reloadMap" class="link-action">Atualizar escala</button></div>
 
               <div class="form-grid-4">
                 <div class="field-group">
@@ -692,13 +697,13 @@
                 </div>
                 <div class="field-group">
                   <label class="field-label" for="fVehicle">Viatura <span id="vehicleStar" class="req-star">*</span></label>
-                  <input id="fVehicle" class="input" required maxlength="120" autocapitalize="characters" placeholder="Ex.: T-01234 ou POP 01" />
+                  <select id="assignment" aria-label="Escala e viatura" class="select hidden"></select><input id="fVehicle" class="input" required maxlength="120" autocapitalize="characters" placeholder="Ex.: T-01234 ou POP 01" />
                 </div>
                 <div class="field-group">
                   <label class="field-label" for="fShift">Turno do serviço <span class="req-star">*</span></label>
                   <select id="fShift" class="select" required></select>
                 </div>
-                <div class="field-group">
+                <div class="field-group" id="operationEdit">
                   <label class="field-label" for="fOperation">Tipo de atividade <span class="req-star">*</span></label>
                   <select id="fOperation" class="select" required></select>
                 </div>
@@ -1203,7 +1208,7 @@
   <script src="schema.js?v=d1-15"></script>
   <script src="orders.js?v=3"></script>
   <script src="force.js?v=4"></script>
-  <script src="app.js?v=d1-30"></script>
+  <script src="app.js?v=d1-31"></script>
   <script src="publico.js?v=d1-17"></script>
 <script src="visual.js?v=2"></script>
 </body>
